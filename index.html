@@ -94,6 +94,13 @@
   .two .field{margin-top:0}
   .irow{display:grid; grid-template-columns:1.6fr 1fr 34px; gap:8px; margin-bottom:8px; align-items:center;}
   .irow .x{height:44px; border:none; background:transparent; color:var(--ink-faint); font-size:22px; cursor:pointer;}
+  .plancard{background:#fffaf0; border:1px solid rgba(184,144,63,.35);}
+  ol.plan{list-style:none; margin:4px 0 6px; padding:0;}
+  ol.plan li{display:flex; align-items:center; flex-wrap:wrap; gap:6px 8px; padding:9px 4px; border-bottom:1px dashed var(--border); font-size:14px; color:var(--ink-muted);}
+  ol.plan li .sc{margin-left:auto; font-size:12px; color:var(--ink-faint);}
+  ol.plan li.done{color:var(--ink-faint); text-decoration:none;}
+  ol.plan li.next{background:var(--amber-bg); border-radius:10px; color:var(--ink); border-bottom:none; padding:10px 8px;}
+  ol.plan li b{color:var(--ink);}
   .rowmsg .bad{font-size:13px; margin-top:6px; font-weight:600;}
   .scalecard{background:#1f1d1a; color:#f4ead2; border:none;}
   .scale-label{font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:#b9ad90;}
@@ -205,7 +212,7 @@
     <span><span id="updated"></span> <span class="lnk" id="refreshBtn">refresh</span></span>
   </div>
   <div id="view"><div class="loading">Loading…</div></div>
-  <div class="note" style="text-align:center;margin-top:18px">Portal version 11 · scale view</div>
+  <div class="note" style="text-align:center;margin-top:18px">Portal version 12 · suggested plan</div>
 </div>
 <nav id="nav">
   <button data-view="home" class="active">Home</button>
@@ -507,6 +514,7 @@
       '<div class="two" style="margin-top:12px"><label class="field"><span>Tree number</span><input type="text" id="fTreeNo" maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="from Jayesh"></label>' +
       '<label class="field"><span>Target weight (g)</span><input type="number" step="0.001" inputmode="decimal" id="fTarget" placeholder="e.g. 240"></label></div>' +
       '<label class="field"><span>Issue to</span><select id="fTo"></select></label></div>';
+    h += '<div class="card plancard" id="planCard"></div>';
     h += '<div class="card"><div class="section-label">Put on the scale</div><div id="rows"></div>' +
       '<button class="link" type="button" id="addRow">+ add another</button><div class="rowmsg" id="rowMsg"></div>' +
       '<label class="field"><span>Alloy added (g)</span><input type="number" step="0.001" inputmode="decimal" id="fAlloy" placeholder="after the metals, add alloy"></label></div>';
@@ -534,6 +542,13 @@
     ['fTarget', 'fAlloy'].forEach(function (id) { $(id).oninput = updateIssue; });
     $('view').oninput = function (e) { if (e.target.classList.contains('ig')) updateIssue(); };
     $('view').onchange = function (e) { if (e.target.classList.contains('src') || e.target.id === 'fTo') { if (e.target.id === 'fTo') lsSet(K_TO, e.target.value); updateIssue(); } };
+    $('planCard').onclick = function (e) {
+      var src = e.target.getAttribute && e.target.getAttribute('data-src'); if (!src) return;
+      var rows = $('rows'), empty = null;
+      Array.prototype.forEach.call(rows.querySelectorAll('.irow'), function (r) { if (!empty && !numOf(r.querySelector('.ig').value)) empty = r; });
+      if (!empty) { rows.insertAdjacentHTML('beforeend', rowHtml(src)); empty = rows.lastChild; }
+      empty.querySelector('.src').value = src; updateIssue(); empty.querySelector('.ig').focus();
+    };
     $('issueBtn').onclick = submitIssue;
     updateIssue();
   }
@@ -565,6 +580,7 @@
   function updateIssue() {
     if (!$('scaleCard')) return;
     var d = readIssue(), c = d.melting ? calcIssue(d) : null, card = $('scaleCard');
+    renderPlan(d);
     if (!c) { card.innerHTML = '<div class="scale-hint">Pick a melting to start the scale.</div>'; $('issueBtn').disabled = false; return; }
     // stock check per melting / purity (red right on the row)
     var short = {}, msgs = [];
@@ -593,11 +609,68 @@
     if (c.metal <= 0) h += '<div class="scale-hint">Add what goes on the scale below. The scale and the alloy to add show up here.</div>';
     else if (c.alloyNeed < -0.0005) h += '<div class="scale-warn">This mix is richer than ' + esc(d.melting) + '. Alloy cannot fix that — use a lower-purity metal or less of the rich one.</div>';
     else {
-      h += '<div class="scale-next">' + (remain > 0.0005 ? 'Now add alloy: <b>' + g3(remain) + ' g</b>' : '<b>Alloy done ✓</b>') + '</div>';
+      h += '<div class="scale-next">' + (remain > 0.0005 ? 'Now add alloy: <b>' + g3(remain) + ' g</b>' : (d.target > 0 && finalRead < d.target - TARGET_TOL_G ? '<b>Keep adding — see the plan</b>' : '<b>Alloy done ✓</b>')) + '</div>';
       h += '<div class="scale-final">Final reading should be <b>' + g3(finalRead) + ' g</b></div>';
       if (d.alloy > 0 && Math.abs(d.alloy - need) > 0.5) h += '<div class="scale-warn">Alloy is ' + g3(Math.abs(d.alloy - need)) + ' g ' + (d.alloy > need ? 'more' : 'less') + ' than needed for ' + esc(d.melting) + '.</div>';
       if (d.target > 0 && Math.abs(finalRead - d.target) > TARGET_TOL_G) h += '<div class="scale-warn">That is ' + g3(Math.abs(finalRead - d.target)) + ' g ' + (finalRead > d.target ? 'above' : 'below') + ' your ' + g3(d.target) + ' g target.</div>';
     }
+    card.innerHTML = h;
+  }
+  // ── best-case plan: use up scrap first (same melting, then richer, then poorer), then purest fresh metal, then alloy.
+  // Anything the person has already typed is treated as done, and the rest of the plan is re-worked around it.
+  function planIssue(d) {
+    var tm = findM(d.melting), T = d.target; if (!tm || !(T > 0)) return null;
+    var A = T * tm.factor, B = T * (1 - tm.factor), W = T, done = [], steps = [], entered = {};
+    d.items.forEach(function (it) {
+      if (it.grams <= 0) return;
+      var f = (it.kind === 'S' ? findM(it.name) : findP(it.name)); if (!f) return;
+      A -= it.grams * f.factor; B -= it.grams * (1 - f.factor); W -= it.grams; entered[it.kind + '|' + it.name] = 1;
+      done.push({ kind: it.kind, name: it.name, grams: it.grams, done: true });
+    });
+    if (A < -0.0005) return { steps: done, tooRich: true };
+    var sc = allowedScrap().filter(function (m) { return !entered['S|' + m.name]; });
+    var rank = function (m) { return m.name === tm.name ? 0 : (m.factor > tm.factor ? 1 + (m.factor - tm.factor) : 3 + (tm.factor - m.factor)); };
+    sc.sort(function (x, y) { return rank(x) - rank(y); });
+    sc.forEach(function (m) {
+      var have = state.balances.melting_scrap[m.name] || 0; if (have <= 0.0005) return;
+      var s = Math.min(have, W, A / m.factor, m.factor < 1 ? B / (1 - m.factor) : Infinity);
+      s = Math.floor(s * 1000) / 1000; if (s < 0.001) return;
+      A -= s * m.factor; B -= s * (1 - m.factor); W -= s;
+      steps.push({ kind: 'S', name: m.name, grams: s });
+    });
+    var short = 0;
+    state.config.purities.slice().sort(function (x, y) { return y.factor - x.factor; }).forEach(function (p) {
+      if (A <= 0.0005 || entered['F|' + p.name]) return;
+      var have = state.balances.fresh_metal[p.name] || 0; if (have <= 0.0005) return;
+      var g = Math.min(have, A / p.factor); g = Math.ceil(g * 1000) / 1000 > have ? have : Math.ceil(g * 1000) / 1000;
+      A -= g * p.factor; W -= g; steps.push({ kind: 'F', name: p.name, grams: g });
+    });
+    if (A > 0.01) short = A;
+    return { steps: done.concat(steps), alloy: Math.max(0, W), heavier: W < -0.0005 ? -W : 0, short: short };
+  }
+  function renderPlan(d) {
+    var card = $('planCard'); if (!card) return;
+    if (!d.melting) { card.style.display = 'none'; return; }
+    card.style.display = '';
+    if (!(d.target > 0)) { card.innerHTML = '<div class="section-label">Suggested plan</div><div class="hint">Enter the target weight and I will suggest what to add, in order.</div>'; return; }
+    var p = planIssue(d);
+    var h = '<div class="section-label">Suggested plan · best case</div>';
+    if (p.tooRich) { card.innerHTML = h + '<div class="bad" style="font-size:13px;font-weight:600">What you have added is already richer than ' + esc(d.melting) + ' for this target. Remove some of it.</div>'; return; }
+    var run = 0, nextDone = false;
+    h += '<ol class="plan">';
+    p.steps.forEach(function (s) {
+      run += s.grams;
+      var isNext = !s.done && !nextDone; if (isNext) nextDone = true;
+      var label = g3(s.grams) + ' g ' + esc(s.name) + (s.kind === 'S' ? ' scrap' : '');
+      h += '<li class="' + (s.done ? 'done' : isNext ? 'next' : '') + '">' + (s.done ? '✓ ' : '') + (s.done ? 'Added ' : 'Add ') + '<b>' + label + '</b><span class="sc">scale ' + g3(run) + '</span>' +
+        (isNext ? '<button type="button" class="btn-small gold planAdd" data-src="' + esc(s.kind + '|' + s.name) + '">Add this</button>' : '') + '</li>';
+    });
+    if (p.alloy > 0.0005) { run += p.alloy; h += '<li class="' + (d.alloy > 0 ? 'done' : !nextDone ? 'next' : '') + '">' + (d.alloy > 0 ? '✓ ' : '') + 'Finally alloy <b>' + g3(p.alloy) + ' g</b><span class="sc">scale ' + g3(run) + '</span></li>'; }
+    h += '</ol>';
+    if (!p.steps.length) h += '<div class="hint">Nothing in stock to build this tree from.</div>';
+    if (p.short > 0.01) h += '<div class="bad" style="font-size:13px;font-weight:600">Not enough stock to finish this tree — about ' + g3(p.short) + ' g of fine gold is missing. Add stock first.</div>';
+    if (p.heavier > 0.5) h += '<div class="hint">With these metals the tree comes out about ' + g3(p.heavier) + ' g heavier than your target.</div>';
+    h += '<div class="hint">Order: your scrap first (same melting, then closest), then fresh metal, then alloy. Weigh what you really add — the plan adjusts.</div>';
     card.innerHTML = h;
   }
   function submitIssue() {
