@@ -185,7 +185,7 @@
     <span><span id="updated"></span> <span class="lnk" id="refreshBtn">refresh</span></span>
   </div>
   <div id="view"><div class="loading">Loading…</div></div>
-  <div class="note" style="text-align:center;margin-top:18px">Portal version 8 · multi-purity balance</div>
+  <div class="note" style="text-align:center;margin-top:18px">Portal version 9 · weigh-in guide</div>
 </div>
 <nav id="nav">
   <button data-view="home" class="active">Home</button>
@@ -201,6 +201,7 @@
 
   // ════════ SETTINGS ════════
   var API_URL = 'https://script.google.com/macros/s/AKfycbyLmgZbnXbxx6YkdpxZY_yU--lxXHqyBSZc3yY3cDr0dKyUGRDWM9Wi4KdvoaLaR_xo/exec';   // from Apps Script → Deploy → Web app URL
+  var TARGET_TOL_G = 10;                          // target weight is only a guide: +/- this many grams is fine
   var ALLOY_TOLERANCE_G = 0.05;                   // alloy difference above this shows amber
 
   // ════════ helpers ════════
@@ -559,11 +560,11 @@
     if (!$('summary')) return;
     var d = readIssue(), c = d.melting ? calcIssue(d) : null;
     // scrap/tree can never be more than the whole tree
-    var over = d.target > 0 && d.scrap - d.target > 0.0005;
+    var over = d.target > 0 && d.scrap - d.target > TARGET_TOL_G;
     Array.prototype.forEach.call(document.querySelectorAll('.sg'), function (i) { i.classList.toggle('invalid', over); });
     var errBox = $('issueErr');
     errBox.style.display = over ? 'block' : 'none';
-    if (over) errBox.textContent = 'Total scrap/tree from stock (' + g3(d.scrap) + ' g) is more than the target weight (' + g3(d.target) + ' g). Lower the scrap/tree weight or raise the target.';
+    if (over) errBox.textContent = 'Total scrap/tree from stock (' + g3(d.scrap) + ' g) is more than the target weight (' + g3(d.target) + ' g) by over ' + TARGET_TOL_G + ' g. Lower the scrap/tree weight or raise the target.';
     var ib = $('issueBtn');
     if (ib.textContent !== 'Saving…') ib.disabled = over;
     // availability hints
@@ -571,7 +572,7 @@
       var col = colourOf(d.melting);
       $('scrapAvail').innerHTML = 'In stock: ' + state.config.meltings.filter(function (m) { var tm = findM(d.melting); return colourOf(m.name) === col && !(m.factor < 0.5 && tm && tm.factor >= 0.5); }).map(function (m) { return esc(m.name) + ' <b>' + g3(state.balances.melting_scrap[m.name] || 0) + ' g</b>'; }).join(' · ');
     } else $('scrapAvail').textContent = '';
-    if (over) $('scrapAvail').innerHTML = '<span class="bad">More than the target weight (' + g3(d.target) + ' g) — lower this or raise the target.</span>';
+    if (over) $('scrapAvail').innerHTML = '<span class="bad">More than the target weight (' + g3(d.target) + ' g) by over ' + TARGET_TOL_G + ' g — lower this or raise the target.</span>';
     $('freshAvail').innerHTML = state.config.purities.map(function (p) { return esc(p.name) + ': <b>' + g3(state.balances.fresh_metal[p.name] || 0) + ' g</b>'; }).join(' · ');
     var sug = $('suggest');
     if (c && d.target > 0 && c.p0 && !over) {
@@ -581,22 +582,28 @@
         sug.style.display = 'block'; sug.innerHTML = '<span class="bad">With what you have already put in, ' + esc(d.melting) + ' at ' + g3(d.target) + ' g needs more ' + esc(c.p0.name) + ' than fits — the tree will come out heavier than the target (about ' + g3(c.othTotal + c.sFresh) + ' g with no alloy). Use less of the others or accept a heavier tree.</span>';
       } else {
         sug.style.display = 'block';
-        sug.innerHTML = 'To reach <b>' + g3(d.target) + ' g</b>' + (c.othText ? ' with ' + esc(c.othText) + ' already in' : '') + ' → you still need <b>' + g3(c.sFresh) + ' g</b> of ' + esc(c.p0.name) + ' + <b>' + g3(c.sAlloy) + ' g</b> alloy' +
-          '<br><button class="btn-small gold" type="button" id="useSug">Use these amounts</button>';
-        $('useSug').onclick = function () {
-          var all = document.querySelectorAll('.frow'), last = all[all.length - 1];
-          last.querySelector('.fp').value = c.p0.name; last.querySelector('.fg').value = g3(c.sFresh);
-          $('fAlloy').value = g3(c.sAlloy); updateIssue();
-        };
+        sug.innerHTML = 'To reach <b>' + g3(d.target) + ' g</b>' + (c.othText ? ' with ' + esc(c.othText) + ' already in' : '') + ' → roughly <b>' + g3(c.sFresh) + ' g</b> of ' + esc(c.p0.name) + ' + <b>' + g3(c.sAlloy) + ' g</b> alloy. <span class="hint" style="display:inline">Just a plan — type what you really weigh in.</span>';
       }
     } else { sug.style.display = 'none'; }
     // alloy hint + summary
     if (!c) { $('alloyHint').textContent = ''; $('summary').innerHTML = '<div class="hint" style="margin:0">Pick a melting to see the live calculation.</div>'; return; }
     var diff = d.alloy - c.alloyExp, diffCls = Math.abs(diff) <= ALLOY_TOLERANCE_G ? 'ok' : 'warn';
-    $('alloyHint').innerHTML = (c.freshTotal > 0 || d.scrap > 0) ? (c.alloyExp < -0.0005 ? '<span class="bad">Mix is richer than ' + esc(d.melting) + ' — alloy cannot fix that; use less fresh/richer metal.</span>' : 'Alloy needed for exact ' + esc(d.melting) + ': <b>' + g3(c.alloyExp) + ' g</b>') : '';
-    var h = '<div class="section-label">Check before issuing</div>';
+    $('alloyHint').innerHTML = (c.freshTotal > 0 || d.scrap > 0) ? (c.alloyExp < -0.0005 ? '<span class="bad">Mix is richer than ' + esc(d.melting) + ' — alloy cannot fix that; use less fresh/richer metal.</span>' : 'Alloy to add now: <b>' + g3(c.alloyExp) + ' g</b> — scale should then read <b>' + g3(c.total - d.alloy + c.alloyExp) + ' g</b>') : '';
+    var h = '';
+    var steps = [], run = 0;
+    d.scrapRows.forEach(function (r) { if (r.grams > 0) { run += r.grams; steps.push(['+ ' + g3(r.grams) + ' g ' + r.melting + ' scrap/tree', run]); } });
+    d.fresh.forEach(function (f) { if (f.grams > 0) { run += f.grams; steps.push(['+ ' + g3(f.grams) + ' g ' + f.purity, run]); } });
+    if (steps.length) {
+      var need = Math.max(0, c.alloyExp), finalRead = run + need;
+      h += '<div class="section-label">Weigh-in guide — what the scale should read</div>';
+      steps.forEach(function (s) { h += '<div class="row"><span>' + esc(s[0]) + '</span><span>scale ' + g3(s[1]) + ' g</span></div>'; });
+      h += '<div class="row"><span>+ alloy ' + g3(need) + ' g</span><span>scale ' + g3(finalRead) + ' g</span></div>';
+      h += '<div class="row big"><span>FINAL scale reading</span><span>' + g3(finalRead) + ' g</span></div>';
+      if (d.target > 0) { var gd = finalRead - d.target; h += '<div class="row"><span>vs target ' + g3(d.target) + ' g</span><span class="' + (Math.abs(gd) <= TARGET_TOL_G ? 'ok' : 'warn') + '">' + (gd >= 0 ? '+' : '') + g3(gd) + ' g' + (Math.abs(gd) > TARGET_TOL_G ? ' (far from target)' : '') + '</span></div>'; }
+      h += '<div style="height:10px"></div>';
+    }
+    h += '<div class="section-label">Check before issuing</div>';
     h += '<div class="row big"><span>Total to issue</span><span>' + g3(c.total) + ' g</span></div>';
-    if (d.target > 0) { var td = c.total - d.target; h += '<div class="row"><span>vs target ' + g3(d.target) + ' g</span><span class="' + (Math.abs(td) <= 2 ? 'ok' : 'warn') + '">' + (td >= 0 ? '+' : '') + g3(td) + ' g</span></div>'; }
     h += '<div class="row"><span>Scrap/tree · fresh · alloy</span><span>' + g3(d.scrap) + ' · ' + g3(c.freshTotal) + ' · ' + g3(d.alloy) + '</span></div>';
     if (c.freshTotal > 0 || d.scrap > 0) h += '<div class="row"><span>Alloy entered vs needed</span><span class="' + diffCls + '">' + (diff >= 0 ? '+' : '') + g3(diff) + ' g</span></div>';
     if (c.total > 0) h += '<div class="row"><span>Resulting fineness (target ' + (c.m.factor * 100).toFixed(2) + '%)</span><span class="' + (Math.abs(c.fineness - c.m.factor) * 100 < 0.05 ? 'ok' : 'warn') + '">' + (c.fineness * 100).toFixed(2) + '%</span></div>';
@@ -608,7 +615,7 @@
   }
   function submitIssue() {
     var d = readIssue();
-    if (d.target > 0 && d.scrap - d.target > 0.0005) return toast('Scrap/tree is more than the target weight', 'fail');
+    if (d.target > 0 && d.scrap - d.target > TARGET_TOL_G) return toast('Scrap/tree is more than the target weight', 'fail');
     if (!d.treeNo) return toast('Enter the tree number from Jayesh', 'fail');
     if (!d.melting) return toast('Pick a melting', 'fail');
     if (d.target <= 0) return toast('Enter the target tree weight', 'fail');
