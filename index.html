@@ -136,13 +136,18 @@
   .tree-actions .btn-small.gold{flex:1}
   .empty{text-align:center; color:var(--ink-faint); font-size:13px; padding:22px 10px; background:var(--card); border:1px dashed var(--border-strong); border-radius:14px;}
 
+  .bookwrap{overflow-x:auto}
+  .bookwrap table{min-width:560px}
+  .bookwrap td:first-child,.bookwrap th:first-child{text-align:left}
+  tr.tot td{font-weight:700; border-top:2px solid var(--ink-muted)}
+  @media print{ nav,header,.brand,.noprint,.toast,#nav{display:none !important} body{background:#fff} .card{box-shadow:none;border:1px solid #999} .bookwrap table{min-width:0;font-size:11px} @page{size:landscape;margin:10mm} }
   table{width:100%; border-collapse:collapse; font-size:13px;}
   th{font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--ink-muted); text-align:right; padding:6px 4px; font-weight:600;}
   td{text-align:right; padding:8px 4px; border-top:1px solid var(--border);}
   th:first-child,td:first-child{text-align:left}
   td:first-child{font-weight:600}
 
-  nav{position:fixed; left:0; right:0; bottom:0; z-index:20; background:var(--card); border-top:1px solid var(--border); display:grid; grid-template-columns:repeat(4,1fr); padding:6px 6px calc(6px + env(safe-area-inset-bottom));}
+  nav{position:fixed; left:0; right:0; bottom:0; z-index:20; background:var(--card); border-top:1px solid var(--border); display:grid; grid-template-columns:repeat(5,1fr); padding:6px 4px calc(6px + env(safe-area-inset-bottom));}
   nav button{background:none; border:none; padding:11px 4px; font-size:13px; font-weight:600; color:var(--ink-faint); cursor:pointer; border-radius:10px;}
   nav button.active{color:var(--gold-dark); background:var(--surface-alt);}
 
@@ -177,13 +182,14 @@
     <span><span id="updated"></span> <span class="lnk" id="refreshBtn">refresh</span></span>
   </div>
   <div id="view"><div class="loading">Loading…</div></div>
-  <div class="note" style="text-align:center;margin-top:18px">Portal version 5 · mixed scrap</div>
+  <div class="note" style="text-align:center;margin-top:18px">Portal version 6 · daily book</div>
 </div>
 <nav id="nav">
   <button data-view="home" class="active">Home</button>
   <button data-view="issue">Issue tree</button>
   <button data-view="stock">Add stock</button>
   <button data-view="history">History</button>
+  <button data-view="book">Book</button>
 </nav>
 
 <script>
@@ -271,6 +277,7 @@
     state = s;
     $('updated').textContent = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
     if (view === 'home' || view === 'history') render();
+    else if (view === 'book') { /* the book loads its own data */ }
     else if (view === 'issue') { fillIssueSelects(); updateIssue(); }
     else if (view === 'stock') { /* keep what the person is typing */ }
   }
@@ -325,6 +332,7 @@
     var el = $('view');
     if (view === 'home') el.innerHTML = homeHtml();
     else if (view === 'history') el.innerHTML = historyHtml();
+    else if (view === 'book') bookView();
     else if (view === 'issue') { el.innerHTML = issueHtml(); wireIssue(); }
     else if (view === 'stock') { el.innerHTML = stockHtml(); wireStock(); }
   }
@@ -660,6 +668,46 @@
       return '<div class="tree ' + esc(t.status) + '"><div class="tree-top"><b>Tree ' + esc(t.tree_no) + '</b><span class="badge ' + esc(t.status) + '">' + esc(t.status) + '</span></div>' +
         '<div class="tree-sub">' + esc(t.melting) + ' · ' + g3(t.issued_weight) + ' g → ' + esc(t.issued_to) + ' · ' + fmtDT(t.issued_at) + extra + '</div></div>';
     }).join('') : '<div class="empty">No finished trees yet.</div>';
+    return h;
+  }
+
+  // ════════ BOOK (printable day sheet) ════════
+  var bookDay = null;
+  function todayIST() { return new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10); }
+  function bookView() {
+    if (!bookDay) bookDay = todayIST();
+    $('view').innerHTML = '<div class="card noprint"><div class="section-label">Casting book — pick a day</div>' +
+      '<div class="two"><input type="date" id="bkDay" value="' + bookDay + '"><button class="btn-small gold" id="bkPrint" type="button">Print</button></div></div><div id="bkBody" class="loading">Loading…</div>';
+    $('bkDay').onchange = function () { if (this.value) { bookDay = this.value; loadBook(); } };
+    $('bkPrint').onclick = function () { window.print(); };
+    loadBook();
+  }
+  function loadBook() {
+    var want = bookDay;
+    fetch(API_URL + '?key=' + encodeURIComponent(KEY) + '&day=' + encodeURIComponent(want)).then(function (r) { return r.json(); }).then(function (res) {
+      if (view !== 'book' || want !== bookDay || !$('bkBody')) return;
+      if (res.status !== 'ok') { $('bkBody').innerHTML = '<div class="empty">' + esc(res.message || 'Could not load the book.') + '</div>'; return; }
+      $('bkBody').className = ''; $('bkBody').innerHTML = bookHtml(res.book);
+    }).catch(function () { if ($('bkBody')) $('bkBody').innerHTML = '<div class="empty">Could not reach the server.</div>'; });
+  }
+  function bookHtml(b) {
+    var d = b.day.split('-'), nice = d[2] + '-' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(d[1]) - 1] + '-' + d[0];
+    var rows = [['Opening stock', 'opening'], ['Fresh metal bought', 'fresh_purchase'], ['Scrap / tree received', 'scrap_in'], ['Scrap back from casting', 'casting_scrap_return'],
+      ['Sprue back', 'sprue_return'], ['Opening entries / adjustments', 'other'], ['Issued to trees', 'tree_issue'], ['CLOSING STOCK', 'closing']];
+    var z = function (v) { return Math.abs(v) < 0.0005 ? '' : g3(v); };
+    var h = '<div class="card"><div class="section-label">Brahammand Jewels — Casting book · ' + nice + '</div><div class="bookwrap"><table><tr><th>Metal stock (g)</th>' +
+      b.columns.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr>' +
+      rows.map(function (r) { return '<tr' + (r[1] === 'closing' ? ' class="tot"' : '') + '><td>' + r[0] + '</td>' + b.rows[r[1]].map(function (v) { return '<td' + (v < -0.0005 && r[1] === 'closing' ? ' class="bad"' : '') + '>' + z(v) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div></div>';
+    var T = b.trees, sum = function (k) { return T.reduce(function (a, t) { return a + (Number(t[k]) || 0); }, 0); };
+    h += '<div class="card"><div class="section-label">Trees issued (' + T.length + ')</div>';
+    if (!T.length) return h + '<div class="hint">No trees issued on this day.</div></div>';
+    h += '<div class="bookwrap"><table><tr><th>Tree</th><th>Melting</th><th>To</th><th>Issued</th><th>Casted</th><th>Scrap</th><th>Sprue</th><th>Pieces</th><th>Loss</th><th>Loss %</th></tr>' +
+      T.map(function (t) {
+        var done = t.status === 'closed' || t.status === 'received', closed = t.status === 'closed';
+        return '<tr><td>' + esc(t.tree_no) + '</td><td>' + esc(t.melting) + '</td><td>' + esc(t.issued_to) + '</td><td>' + g3(t.issued_weight) + '</td><td>' + (done ? g3(t.casted_weight) : '') + '</td><td>' + (done ? g3(t.scrap_returned) : '') + '</td><td>' +
+          (closed ? g3(t.sprue_weight) : '') + '</td><td>' + (closed ? g3(t.pieces_weight) : '') + '</td><td>' + (done ? g3(t.loss) : '') + '</td><td>' + (done ? Number(t.loss_pct).toFixed(2) + '%' : '') + '</td></tr>';
+      }).join('') +
+      '<tr class="tot"><td>Total</td><td></td><td></td><td>' + g3(sum('issued_weight')) + '</td><td>' + g3(sum('casted_weight')) + '</td><td>' + g3(sum('scrap_returned')) + '</td><td>' + g3(sum('sprue_weight')) + '</td><td>' + g3(sum('pieces_weight')) + '</td><td>' + g3(sum('loss')) + '</td><td>' + (sum('issued_weight') ? (sum('loss') / sum('issued_weight') * 100).toFixed(2) + '%' : '') + '</td></tr></table></div></div>';
     return h;
   }
 
