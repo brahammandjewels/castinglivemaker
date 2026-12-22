@@ -88,9 +88,11 @@
   }
   select{background-image:linear-gradient(45deg,transparent 50%,var(--gold-dark) 50%),linear-gradient(135deg,var(--gold-dark) 50%,transparent 50%); background-position:calc(100% - 20px) 50%,calc(100% - 14px) 50%; background-size:6px 6px,6px 6px; background-repeat:no-repeat; padding-right:34px;}
   input:focus,select:focus{border-color:var(--gold);}
+  input.invalid{border-color:var(--error); background:var(--error-bg);}
+  .err-box{background:var(--error-bg); border:1px solid rgba(139,46,46,.4); color:var(--error); border-radius:12px; padding:11px 13px; font-size:13px; font-weight:600; line-height:1.45; margin-bottom:12px;}
   .two{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
-  .frow{display:grid; grid-template-columns:1.15fr 1fr 34px; gap:8px; margin-bottom:8px; align-items:center;}
-  .frow .x{height:44px; border:none; background:transparent; color:var(--ink-faint); font-size:22px; cursor:pointer;}
+  .frow,.srow{display:grid; grid-template-columns:1.15fr 1fr 34px; gap:8px; margin-bottom:8px; align-items:center;}
+  .frow .x,.srow .x{height:44px; border:none; background:transparent; color:var(--ink-faint); font-size:22px; cursor:pointer;}
 
   .hint{font-size:12px; color:var(--ink-faint); margin-top:7px; line-height:1.45;}
   .hint b{color:var(--ink-muted)}
@@ -174,7 +176,7 @@
     <span><span id="updated"></span> <span class="lnk" id="refreshBtn">refresh</span></span>
   </div>
   <div id="view"><div class="loading">Loading…</div></div>
-  <div class="note" style="text-align:center;margin-top:18px">Portal version 3 · tree number typed in</div>
+  <div class="note" style="text-align:center;margin-top:18px">Portal version 5 · mixed scrap</div>
 </div>
 <nav id="nav">
   <button data-view="home" class="active">Home</button>
@@ -424,9 +426,28 @@
   }
 
   // ════════ ISSUE TREE ════════
-  function resetIssue() { iss = { melting: null, freshCount: 1, requestId: uid() }; }
+  function resetIssue() { iss = { melting: null, freshCount: 1, scrapCount: 1, requestId: uid() }; }
   function purityOptions(sel) {
     return state.config.purities.map(function (p) { return '<option' + (p.name === sel ? ' selected' : '') + '>' + esc(p.name) + '</option>'; }).join('');
+  }
+  function colourOf(n) { var w = String(n || '').split(' '); return w[w.length - 1]; }
+  function scrapOptions(sel) {
+    var col = colourOf(iss.melting);
+    return state.config.meltings.filter(function (m) { var tm = findM(iss.melting); return colourOf(m.name) === col && !(m.factor < 0.5 && tm && tm.factor >= 0.5); })
+      .map(function (m) { return '<option' + (m.name === sel ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('');
+  }
+  function scrapRowHtml(sel, grams) {
+    return '<div class="srow"><select class="sp">' + scrapOptions(sel || iss.melting) + '</select><input type="number" step="0.001" inputmode="decimal" class="sg" placeholder="grams" value="' + (grams || '') + '"><button class="x" type="button" title="remove">×</button></div>';
+  }
+  function renderScrapRows() {
+    var box = $('scrapRows'); if (!box) return;
+    if (!iss.melting) { box.innerHTML = '<div class="hint">Pick a melting above first.</div>'; return; }
+    var old = Array.prototype.map.call(box.querySelectorAll('.srow'), function (r) { return { m: r.querySelector('.sp').value, g: r.querySelector('.sg').value }; });
+    var n = Math.max(1, old.length || iss.scrapCount);
+    box.innerHTML = '';
+    var ok = {}; state.config.meltings.forEach(function (m) { var tm = findM(iss.melting); if (colourOf(m.name) === colourOf(iss.melting) && !(m.factor < 0.5 && tm && tm.factor >= 0.5)) ok[m.name] = 1; });
+    for (var i = 0; i < n; i++) box.insertAdjacentHTML('beforeend', scrapRowHtml(old[i] && ok[old[i].m] ? old[i].m : iss.melting, old[i] ? old[i].g : ''));
+    iss.scrapCount = n;
   }
   function freshRowHtml(sel, grams) {
     return '<div class="frow"><select class="fp">' + purityOptions(sel) + '</select><input type="number" step="0.001" inputmode="decimal" class="fg" placeholder="grams" value="' + (grams || '') + '"><button class="x" type="button" title="remove">×</button></div>';
@@ -439,13 +460,14 @@
       '<div class="two" style="margin-top:12px"><label class="field"><span>Tree number</span><input type="text" id="fTreeNo" maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="from Jayesh"></label>' +
       '<label class="field"><span>Target weight (g)</span><input type="number" step="0.001" inputmode="decimal" id="fTarget" placeholder="e.g. 240"></label></div>' +
       '<label class="field"><span>Issue to</span><select id="fTo"></select></label></div>';
-    h += '<div class="card"><div class="section-label">1 · Scrap / tree from stock</div><input type="number" step="0.001" inputmode="decimal" id="fScrap" placeholder="grams from stock">' +
-      '<div class="hint" id="scrapAvail"></div></div>';
+    h += '<div class="card"><div class="section-label">1 · Scrap / tree from stock</div><div id="scrapRows"></div>' +
+      '<button class="link" type="button" id="addScrap">+ add another melting</button><div class="hint" id="scrapAvail"></div></div>';
     h += '<div class="card"><div class="section-label">2 · Fresh metal</div><div id="freshRows"></div>' +
       '<button class="link" type="button" id="addFresh">+ add another purity</button><div class="hint" id="freshAvail"></div>' +
       '<div class="suggest" id="suggest" style="display:none"></div></div>';
     h += '<div class="card"><div class="section-label">3 · Alloy</div><input type="number" step="0.001" inputmode="decimal" id="fAlloy" placeholder="grams of alloy added"><div class="hint" id="alloyHint"></div></div>';
     h += '<div class="card summary" id="summary"></div>';
+    h += '<div class="err-box" id="issueErr" style="display:none"></div>';
     h += '<button class="btn-primary" id="issueBtn">Issue tree</button>';
     return h;
   }
@@ -458,8 +480,13 @@
     fillIssueSelects();
     var rows = $('freshRows'); rows.innerHTML = '';
     for (var i = 0; i < iss.freshCount; i++) rows.insertAdjacentHTML('beforeend', freshRowHtml());
+    renderScrapRows();
+    $('addScrap').onclick = function () { if (!iss.melting) return toast('Pick a melting first', 'fail'); iss.scrapCount++; $('scrapRows').insertAdjacentHTML('beforeend', scrapRowHtml()); updateIssue(); };
+    $('scrapRows').onclick = function (e) {
+      if (e.target.className === 'x') { var sr = $('scrapRows'); if (sr.querySelectorAll('.srow').length > 1) { e.target.parentNode.remove(); iss.scrapCount--; updateIssue(); } }
+    };
     $('meltChips').onclick = function (e) {
-      var m = e.target.getAttribute('data-m'); if (!m) return; iss.melting = m;
+      var m = e.target.getAttribute('data-m'); if (!m) return; iss.melting = m; renderScrapRows();
       Array.prototype.forEach.call($('meltChips').children, function (c) { c.classList.toggle('selected', c.getAttribute('data-m') === m); });
       updateIssue();
     };
@@ -467,16 +494,18 @@
     rows.onclick = function (e) {
       if (e.target.className === 'x') { if (rows.children.length > 1) { e.target.parentNode.remove(); iss.freshCount--; updateIssue(); } }
     };
-    ['fTarget', 'fScrap', 'fAlloy'].forEach(function (id) { $(id).oninput = updateIssue; });
-    $('view').oninput = function (e) { if (e.target.classList.contains('fg')) updateIssue(); };
-    $('view').onchange = function (e) { if (e.target.classList.contains('fp') || e.target.id === 'fTo') { if (e.target.id === 'fTo') lsSet(K_TO, e.target.value); updateIssue(); } };
+    ['fTarget', 'fAlloy'].forEach(function (id) { $(id).oninput = updateIssue; });
+    $('view').oninput = function (e) { if (e.target.classList.contains('fg') || e.target.classList.contains('sg')) updateIssue(); };
+    $('view').onchange = function (e) { if (e.target.classList.contains('fp') || e.target.classList.contains('sp') || e.target.id === 'fTo') { if (e.target.id === 'fTo') lsSet(K_TO, e.target.value); updateIssue(); } };
     $('issueBtn').onclick = submitIssue;
     updateIssue();
   }
   function readIssue() {
     var fresh = [];
     Array.prototype.forEach.call(document.querySelectorAll('.frow'), function (r) { fresh.push({ purity: r.querySelector('.fp').value, grams: numOf(r.querySelector('.fg').value) }); });
-    return { melting: iss.melting, treeNo: $('fTreeNo').value.trim(), target: numOf($('fTarget').value), to: $('fTo').value, scrap: numOf($('fScrap').value), fresh: fresh, alloy: numOf($('fAlloy').value) };
+    var scrapRows = [], scrap = 0;
+    Array.prototype.forEach.call(document.querySelectorAll('.srow'), function (r) { var g = numOf(r.querySelector('.sg').value); scrap += g; scrapRows.push({ melting: r.querySelector('.sp').value, grams: g }); });
+    return { melting: iss.melting, treeNo: $('fTreeNo').value.trim(), target: numOf($('fTarget').value), to: $('fTo').value, scrap: scrap, scrapRows: scrapRows, fresh: fresh, alloy: numOf($('fAlloy').value) };
   }
   function calcIssue(d) {
     var m = findM(d.melting); if (!m) return null;
@@ -486,31 +515,49 @@
       var p = findP(f.purity); if (!p || f.grams <= 0) return;
       freshTotal += f.grams; fine += f.grams * p.factor; perPurity[f.purity] = (perPurity[f.purity] || 0) + f.grams;
     });
+    var scrapFine = 0, perScrap = {};
+    d.scrapRows.forEach(function (r) {
+      var sm = findM(r.melting); if (!sm || r.grams <= 0) return;
+      scrapFine += r.grams * sm.factor; perScrap[r.melting] = (perScrap[r.melting] || 0) + r.grams;
+    });
     var total = freshTotal + d.alloy + d.scrap;
-    var alloyExp = freshTotal > 0 ? fine / m.factor - freshTotal : 0;
-    var fineness = total > 0 ? (fine + d.scrap * m.factor) / total : 0;
-    var balance = Math.max(0, d.target - d.scrap);
+    var alloyExp = (freshTotal > 0 || d.scrap > 0) ? (fine + scrapFine) / m.factor - freshTotal - d.scrap : 0;
+    var fineness = total > 0 ? (fine + scrapFine) / total : 0;
+    // suggestion: with this scrap, how much of purity p0 + alloy reaches the target weight at the right fineness
     var p0 = findP(d.fresh[0] && d.fresh[0].purity) || state.config.purities[0];
-    var sFresh = p0 ? balance * m.factor / p0.factor : 0;
-    if (d.scrap > 0) needs.push({ label: d.melting + ' scrap', have: state.balances.melting_scrap[d.melting] || 0, need: d.scrap });
+    var sFresh = p0 ? (d.target * m.factor - scrapFine) / p0.factor : 0;
+    var sAlloy = d.target - d.scrap - sFresh;
+    Object.keys(perScrap).forEach(function (k) { needs.push({ label: k + ' scrap', have: state.balances.melting_scrap[k] || 0, need: perScrap[k] }); });
     Object.keys(perPurity).forEach(function (k) { needs.push({ label: k + ' metal', have: state.balances.fresh_metal[k] || 0, need: perPurity[k] }); });
-    return { m: m, freshTotal: freshTotal, fine: fine, total: total, alloyExp: alloyExp, fineness: fineness, balance: balance, p0: p0, sFresh: sFresh, sAlloy: balance - sFresh, needs: needs };
+    return { m: m, freshTotal: freshTotal, fine: fine, total: total, alloyExp: alloyExp, fineness: fineness, p0: p0, sFresh: sFresh, sAlloy: sAlloy, needs: needs };
   }
   function updateIssue() {
     if (!$('summary')) return;
     var d = readIssue(), c = d.melting ? calcIssue(d) : null;
+    // scrap/tree can never be more than the whole tree
+    var over = d.target > 0 && d.scrap - d.target > 0.0005;
+    Array.prototype.forEach.call(document.querySelectorAll('.sg'), function (i) { i.classList.toggle('invalid', over); });
+    var errBox = $('issueErr');
+    errBox.style.display = over ? 'block' : 'none';
+    if (over) errBox.textContent = 'Total scrap/tree from stock (' + g3(d.scrap) + ' g) is more than the target weight (' + g3(d.target) + ' g). Lower the scrap/tree weight or raise the target.';
+    var ib = $('issueBtn');
+    if (ib.textContent !== 'Saving…') ib.disabled = over;
     // availability hints
     if (d.melting) {
-      $('scrapAvail').innerHTML = 'In stock: <b>' + g3(state.balances.melting_scrap[d.melting] || 0) + ' g</b> of ' + esc(d.melting) + ' scrap/tree';
-    } else $('scrapAvail').textContent = 'Pick a melting above first.';
+      var col = colourOf(d.melting);
+      $('scrapAvail').innerHTML = 'In stock: ' + state.config.meltings.filter(function (m) { var tm = findM(d.melting); return colourOf(m.name) === col && !(m.factor < 0.5 && tm && tm.factor >= 0.5); }).map(function (m) { return esc(m.name) + ' <b>' + g3(state.balances.melting_scrap[m.name] || 0) + ' g</b>'; }).join(' · ');
+    } else $('scrapAvail').textContent = '';
+    if (over) $('scrapAvail').innerHTML = '<span class="bad">More than the target weight (' + g3(d.target) + ' g) — lower this or raise the target.</span>';
     $('freshAvail').innerHTML = state.config.purities.map(function (p) { return esc(p.name) + ': <b>' + g3(state.balances.fresh_metal[p.name] || 0) + ' g</b>'; }).join(' · ');
     var sug = $('suggest');
-    if (c && d.target > 0 && c.balance > 0 && c.p0) {
-      if (c.sAlloy < -0.0005) {
-        sug.style.display = 'block'; sug.innerHTML = '<span class="bad">' + esc(c.p0.name) + ' is too low to make ' + esc(d.melting) + '. Pick a purer metal.</span>';
+    if (c && d.target > 0 && c.p0 && !over) {
+      if (c.sFresh < -0.0005) {
+        sug.style.display = 'block'; sug.innerHTML = '<span class="bad">The scrap is already richer than ' + esc(d.melting) + ' for this target weight. Use less scrap.</span>';
+      } else if (c.sAlloy < -0.0005) {
+        sug.style.display = 'block'; sug.innerHTML = '<span class="bad">With this scrap, ' + esc(d.melting) + ' at ' + g3(d.target) + ' g needs more fresh metal than fits — the tree will come out heavier than the target (about ' + g3(d.scrap + c.sFresh) + ' g with no alloy). Lower the scrap or accept a heavier tree.</span>';
       } else {
         sug.style.display = 'block';
-        sug.innerHTML = 'Balance to make: <b>' + g3(c.balance) + ' g</b> → use <b>' + g3(c.sFresh) + ' g</b> of ' + esc(c.p0.name) + ' + <b>' + g3(c.sAlloy) + ' g</b> alloy' +
+        sug.innerHTML = 'To reach <b>' + g3(d.target) + ' g</b> → use <b>' + g3(c.sFresh) + ' g</b> of ' + esc(c.p0.name) + ' + <b>' + g3(c.sAlloy) + ' g</b> alloy' +
           '<br><button class="btn-small gold" type="button" id="useSug">Use these amounts</button>';
         $('useSug').onclick = function () {
           var first = document.querySelector('.frow');
@@ -523,12 +570,12 @@
     // alloy hint + summary
     if (!c) { $('alloyHint').textContent = ''; $('summary').innerHTML = '<div class="hint" style="margin:0">Pick a melting to see the live calculation.</div>'; return; }
     var diff = d.alloy - c.alloyExp, diffCls = Math.abs(diff) <= ALLOY_TOLERANCE_G ? 'ok' : 'warn';
-    $('alloyHint').innerHTML = c.freshTotal > 0 ? 'Alloy needed for exact ' + esc(d.melting) + ': <b>' + g3(c.alloyExp) + ' g</b>' : 'No fresh metal — scrap/tree is already at ' + esc(d.melting) + ', so no alloy needed.';
+    $('alloyHint').innerHTML = (c.freshTotal > 0 || d.scrap > 0) ? (c.alloyExp < -0.0005 ? '<span class="bad">Mix is richer than ' + esc(d.melting) + ' — alloy cannot fix that; use less fresh/richer metal.</span>' : 'Alloy needed for exact ' + esc(d.melting) + ': <b>' + g3(c.alloyExp) + ' g</b>') : '';
     var h = '<div class="section-label">Check before issuing</div>';
     h += '<div class="row big"><span>Total to issue</span><span>' + g3(c.total) + ' g</span></div>';
     if (d.target > 0) { var td = c.total - d.target; h += '<div class="row"><span>vs target ' + g3(d.target) + ' g</span><span class="' + (Math.abs(td) <= 2 ? 'ok' : 'warn') + '">' + (td >= 0 ? '+' : '') + g3(td) + ' g</span></div>'; }
     h += '<div class="row"><span>Scrap/tree · fresh · alloy</span><span>' + g3(d.scrap) + ' · ' + g3(c.freshTotal) + ' · ' + g3(d.alloy) + '</span></div>';
-    if (c.freshTotal > 0) h += '<div class="row"><span>Alloy entered vs needed</span><span class="' + diffCls + '">' + (diff >= 0 ? '+' : '') + g3(diff) + ' g</span></div>';
+    if (c.freshTotal > 0 || d.scrap > 0) h += '<div class="row"><span>Alloy entered vs needed</span><span class="' + diffCls + '">' + (diff >= 0 ? '+' : '') + g3(diff) + ' g</span></div>';
     if (c.total > 0) h += '<div class="row"><span>Resulting fineness (target ' + (c.m.factor * 100).toFixed(2) + '%)</span><span class="' + (Math.abs(c.fineness - c.m.factor) * 100 < 0.05 ? 'ok' : 'warn') + '">' + (c.fineness * 100).toFixed(2) + '%</span></div>';
     c.needs.forEach(function (n) {
       var left = n.have - n.need;
@@ -538,12 +585,13 @@
   }
   function submitIssue() {
     var d = readIssue();
+    if (d.target > 0 && d.scrap - d.target > 0.0005) return toast('Scrap/tree is more than the target weight', 'fail');
     if (!d.treeNo) return toast('Enter the tree number from Jayesh', 'fail');
     if (!d.melting) return toast('Pick a melting', 'fail');
     if (d.target <= 0) return toast('Enter the target tree weight', 'fail');
     var c = calcIssue(d);
     if (c.total <= 0) return toast('Add scrap, fresh metal or alloy', 'fail');
-    var payload = { treeNo: d.treeNo, melting: d.melting, targetWeight: d.target, issuedTo: d.to, by: user, scrapGrams: d.scrap, alloyGrams: d.alloy, requestId: iss.requestId,
+    var payload = { treeNo: d.treeNo, melting: d.melting, targetWeight: d.target, issuedTo: d.to, by: user, scrap: d.scrapRows.filter(function (r) { return r.grams > 0; }), alloyGrams: d.alloy, requestId: iss.requestId,
       fresh: d.fresh.filter(function (f) { return f.grams > 0; }) };
     send('issueTree', payload, $('issueBtn')).then(function (r) {
       toast('Tree ' + r.treeNo + ' issued to ' + d.to + ' — ' + g3(r.issuedWeight) + ' g');
