@@ -246,7 +246,7 @@
     <span><span id="updated"></span> <span class="lnk" id="refreshBtn">refresh</span></span>
   </div>
   <div id="view"><div class="loading">Loading…</div></div>
-  <div class="note" style="text-align:center;margin-top:18px">Portal version 28 · separate piles</div>
+  <div class="note" style="text-align:center;margin-top:18px">Portal version 29 · waste by melting</div>
 </div>
 <nav id="nav">
   <button data-view="home" class="active">Home</button>
@@ -444,6 +444,15 @@
       '<div class="tree-sub">' + esc(t.melting) + ' · issued <b>' + g3(t.issued_weight) + ' g</b> by ' + esc(t.issued_by) + ' · ' + fmtDT(t.issued_at) + line2 + '</div>' +
       (actions ? '<div class="tree-actions">' + actions + '</div>' : '') + '</div>';
   }
+  // waste scrap broken down by the melting it came from (mixed waste is removed proportionally)
+  function wasteSplit(s) {
+    var w = s.wasteByMelting || {}, names = Object.keys(w); if (!names.length) return '';
+    var order = (s.config.meltings || []).map(function (m) { return m.name; });
+    names.sort(function (x, y) { var a = order.indexOf(x), b = order.indexOf(y); return (a < 0 ? 99 : a) - (b < 0 ? 99 : b); });
+    return '<div class="hint" style="margin:10px 0 6px">By melting it came from</div><div class="grid">' + names.map(function (n) {
+      return '<div class="tile' + colourClass(n) + '"><div class="tile-name">' + esc(n) + '</div><div class="tile-val">' + g3(w[n]) + '<small> g</small></div></div>';
+    }).join('') + '</div>';
+  }
   function homeHtml() {
     var s = state, h = '';
     h += '<div class="card"><div class="section-label">Fresh metal stock</div><div class="grid">' + tiles(s.balances.fresh_metal) + '</div></div>';
@@ -452,7 +461,7 @@
     Object.keys(s.balances.melting_scrap).forEach(function (k) { fineTot += s.balances.melting_scrap[k] * ((findM(k) || {}).factor || 0); });
     Object.keys(s.balances.fresh_metal).forEach(function (k) { fineTot += s.balances.fresh_metal[k] * ((findP(k) || {}).factor || 0); });
     h += '<div class="card"><div class="section-label">Total fine gold in stock</div><div class="scale-num" style="color:var(--ink);font-size:34px;margin:0">' + g3(fineTot) + '<small style="color:var(--ink-faint)"> g pure</small></div><div class="hint">All scrap + fresh metal × fineness. Waste scrap not counted.</div></div>';
-    if (s.balances.waste_scrap) h += '<div class="card"><div class="section-label">Waste scrap (from casting — not reused)</div><div class="grid">' + tiles(s.balances.waste_scrap) + '</div></div>';
+    if (s.balances.waste_scrap) h += '<div class="card"><div class="section-label">Waste scrap (from casting — not reused)</div><div class="grid">' + tiles(s.balances.waste_scrap) + '</div>' + wasteSplit(s) + '</div>';
     h += '<div class="section-title">With casting <span>' + s.openTrees.length + '</span></div>';
     h += s.openTrees.length ? s.openTrees.map(treeCard).join('') : '<div class="empty">No trees out right now.<br>Tap “Issue tree” to start one.</div>';
     return h;
