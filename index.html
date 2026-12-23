@@ -103,6 +103,12 @@
   ol.plan li b{color:var(--ink);}
   .rowmsg .bad{font-size:13px; margin-top:6px; font-weight:600;}
   .scalecard{background:#1f1d1a; color:#f4ead2; border:none;}
+  .scalecard{transition:background .25s;}
+  .scalecard.good{background:#1a7f43;}
+  .scalecard.good .scale-label,.scalecard.good .scale-num small,.scalecard.good .legend,.scalecard.good .scale-final{color:#d6f5e1;}
+  .scalecard.good .scale-next b{color:#fff;}
+  .scalecard.good .scalebar{background:#14653a;}
+  .scale-ok{font-size:15px; font-weight:700; background:rgba(255,255,255,.18); border-radius:10px; padding:7px 10px; margin-bottom:10px; text-align:center;}
   .scale-label{font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:#b9ad90;}
   .scale-num{font-family:'DM Serif Display',serif; font-size:46px; line-height:1.1; margin:2px 0 10px; font-variant-numeric:tabular-nums;}
   .scale-num small{font-size:18px; color:#b9ad90;}
@@ -168,6 +174,7 @@
   .bookwrap td:first-child,.bookwrap th:first-child{text-align:left}
   table.ruled td,table.ruled th{border:1px solid var(--border); padding:7px 5px}
   table.ruled td.out{color:var(--error)} td.by{font-size:11px; color:var(--ink-faint); text-align:left}
+  .finebox{display:flex; gap:10px; margin-top:12px;} .finebox div{flex:1; background:var(--surface-alt); border:1px solid var(--border-strong); border-radius:12px; padding:10px 12px;} .finebox span{display:block; font-size:11px; color:var(--ink-faint); text-transform:uppercase; letter-spacing:.06em;} .finebox b{font-family:'DM Serif Display',serif; font-size:21px; font-weight:400;}
   tr.bal td{font-weight:600; background:var(--surface-alt)}
   tr.tot td{font-weight:700; border-top:2px solid var(--ink-muted)}
   @media print{ nav,header,.brand,.noprint,.toast,#nav{display:none !important} body{background:#fff} .card{box-shadow:none;border:1px solid #999} .bookwrap table{min-width:0;font-size:11px} @page{size:landscape;margin:10mm} .breakbefore{page-break-before:always} .out{color:#000 !important} }
@@ -212,7 +219,7 @@
     <span><span id="updated"></span> <span class="lnk" id="refreshBtn">refresh</span></span>
   </div>
   <div id="view"><div class="loading">Loading…</div></div>
-  <div class="note" style="text-align:center;margin-top:18px">Portal version 14 · waste scrap</div>
+  <div class="note" style="text-align:center;margin-top:18px">Portal version 16 · fine totals</div>
 </div>
 <nav id="nav">
   <button data-view="home" class="active">Home</button>
@@ -402,6 +409,10 @@
   function homeHtml() {
     var s = state, h = '';
     h += '<div class="card"><div class="section-label">Scrap &amp; tree stock</div><div class="grid">' + tiles(s.balances.melting_scrap) + '</div></div>';
+    var fineTot = 0;
+    Object.keys(s.balances.melting_scrap).forEach(function (k) { fineTot += s.balances.melting_scrap[k] * ((findM(k) || {}).factor || 0); });
+    Object.keys(s.balances.fresh_metal).forEach(function (k) { fineTot += s.balances.fresh_metal[k] * ((findP(k) || {}).factor || 0); });
+    h += '<div class="card"><div class="section-label">Total fine gold in stock</div><div class="scale-num" style="color:var(--ink);font-size:34px;margin:0">' + g3(fineTot) + '<small style="color:var(--ink-faint)"> g pure</small></div><div class="hint">All scrap + fresh metal × fineness. Waste scrap not counted.</div></div>';
     if (s.balances.waste_scrap) h += '<div class="card"><div class="section-label">Waste scrap (from casting — not reused)</div><div class="grid">' + tiles(s.balances.waste_scrap) + '</div></div>';
     h += '<div class="card"><div class="section-label">Fresh metal stock</div><div class="grid">' + tiles(s.balances.fresh_metal) + '</div></div>';
     h += '<div class="section-title">With casting <span>' + s.openTrees.length + '</span></div>';
@@ -621,6 +632,9 @@
       if (d.alloy > 0 && Math.abs(d.alloy - need) > 0.5) h += '<div class="scale-warn">Alloy is ' + g3(Math.abs(d.alloy - need)) + ' g ' + (d.alloy > need ? 'more' : 'less') + ' than needed for ' + esc(d.melting) + '.</div>';
       if (d.target > 0 && Math.abs(finalRead - d.target) > TARGET_TOL_G) h += '<div class="scale-warn">That is ' + g3(Math.abs(finalRead - d.target)) + ' g ' + (finalRead > d.target ? 'above' : 'below') + ' your ' + g3(d.target) + ' g target.</div>';
     }
+    var good = c.metal > 0 && c.alloyNeed >= -0.0005 && Math.abs(d.alloy - need) <= 0.5 && !d.scaleLow && !msgs.length && (!(d.target > 0) || Math.abs(onScale - d.target) <= TARGET_TOL_G);
+    card.classList.toggle('good', good);
+    if (good) h = '<div class="scale-ok">✓ Tree is correct — ready to issue</div>' + h;
     card.innerHTML = h;
   }
   // ── best-case plan: use up scrap first (same melting, then richer, then poorer), then purest fresh metal, then alloy.
@@ -795,7 +809,15 @@
       h += '<tr><td>' + esc(label) + '</td>' + l.cells.map(function (v) { return '<td' + (v < 0 ? ' class="out"' : '') + '>' + z(v) + '</td>'; }).join('') + '<td class="by">' + esc(l.by) + '</td></tr>';
     });
     if (!b.lines.length) h += '<tr><td colspan="' + (b.columns.length + 2) + '" class="hint">No stock entries on this day.</td></tr>';
-    h += '<tr class="tot"><td>Closing balance</td>' + b.rows.closing.map(function (v) { return '<td' + (v < -0.0005 ? ' class="bad"' : '') + '>' + z(v) + '</td>'; }).join('') + '<td></td></tr></table></div></div>';
+    h += '<tr class="tot"><td>Closing balance</td>' + b.rows.closing.map(function (v) { return '<td' + (v < -0.0005 ? ' class="bad"' : '') + '>' + z(v) + '</td>'; }).join('') + '<td></td></tr>';
+    // pure (fine) gold: balance x fineness for every column, waste scrap ignored
+    var fac = function (n) { var f = findM(n) || findP(n); return f ? f.factor : 0; };
+    var fineRow = function (arr) { var tot = 0, cells = arr.map(function (v, i) { var x = v * fac(b.columns[i]); tot += x; return '<td>' + z(x) + '</td>'; }).join(''); return { cells: cells, tot: tot }; };
+    var fo = fineRow(b.rows.opening), fc = fineRow(b.rows.closing);
+    h += '<tr class="bal"><td>Opening fine (pure)</td>' + fo.cells + '<td></td></tr>';
+    h += '<tr class="bal"><td>Closing fine (pure)</td>' + fc.cells + '<td></td></tr></table></div>';
+    h += '<div class="finebox"><div><span>Total opening fine</span><b>' + g3(fo.tot) + ' g</b></div><div><span>Total closing fine</span><b>' + g3(fc.tot) + ' g</b></div></div>' +
+      '<div class="hint">Pure gold = weight × fineness (e.g. 150 g of 92 × 91.80% = 137.700 g). Waste scrap is not counted.</div></div>';
 
     var T = b.trees, sum = function (k) { return T.reduce(function (a, t) { return a + (Number(t[k]) || 0); }, 0); };
     h += '<div class="card bookpage breakbefore"><div class="section-label">Trees · ' + nice + '</div>';
