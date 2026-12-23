@@ -104,7 +104,9 @@
   ol.plan{list-style:none; margin:4px 0 6px; padding:0;}
   ol.plan li{display:flex; align-items:center; flex-wrap:wrap; gap:6px 8px; padding:9px 4px; border-bottom:1px dashed var(--border); font-size:14px; color:var(--ink-muted);}
   ol.plan li .sc{margin-left:auto; font-size:12px; color:var(--ink-faint);}
-  ol.plan li.done{color:var(--ink-faint); text-decoration:none;}
+  ol.plan li.pilehead{color:var(--ink,#333);padding-top:10px}
+  .plan li.mixdone{list-style:none;font-size:12px;font-weight:600;color:var(--success);padding:6px 0 2px}
+  .plan li.done{color:var(--ink-faint); text-decoration:none;}
   ol.plan li.next{background:var(--amber-bg); border-radius:10px; color:var(--ink); border-bottom:none; padding:10px 8px;}
   ol.plan li b{color:var(--ink);}
   .rowmsg .bad{font-size:13px; margin-top:6px; font-weight:600;}
@@ -244,7 +246,7 @@
     <span><span id="updated"></span> <span class="lnk" id="refreshBtn">refresh</span></span>
   </div>
   <div id="view"><div class="loading">Loading…</div></div>
-  <div class="note" style="text-align:center;margin-top:18px">Portal version 25 · waste melt</div>
+  <div class="note" style="text-align:center;margin-top:18px">Portal version 28 · separate piles</div>
 </div>
 <nav id="nav">
   <button data-view="home" class="active">Home</button>
@@ -743,14 +745,41 @@
       h += '<li class="' + (s.done ? 'done' : isNext ? 'next' : '') + '">' + (s.done ? '✓ ' : '') + (s.done ? 'Added ' : 'Add ') + '<b>' + label + '</b><span class="sc">scale ' + g3(run) + '</span>' +
         (showBtn ? '<button type="button" class="btn-small gold planAdd" data-src="' + esc(s.kind + '|' + s.name) + '">Add this</button>' : '') + '</li>';
     };
-    p.steps.filter(function (s) { return s.kind === 'F'; }).forEach(li);
-    if (p.alloy > 0.0005) { run += p.alloy; var an = !nextDone; if (an) nextDone = true; h += '<li class="' + (an ? 'next' : '') + '">Then alloy <b>' + g3(p.alloy) + ' g</b><span class="sc">scale ' + g3(run) + '</span></li>'; }
-    p.steps.filter(function (s) { return s.kind === 'S'; }).forEach(li);
+    var same = function (s) { return s.kind === 'S' && s.name === d.melting; };
+    var ft = (findM(d.melting) || {}).factor || 1;
+    var fineOf = function (s) { var f = s.kind === 'S' ? findM(s.name) : findP(s.name); return s.grams * (f ? f.factor : 0); };
+    var pileScrap = p.steps.filter(function (s) { return s.kind === 'S' && !same(s); });
+    var pileFresh = p.steps.filter(function (s) { return s.kind === 'F'; });
+    var lastS = p.steps.filter(same);
+    var pileAlloy = function (arr) { var fi = 0, w = 0; arr.forEach(function (s) { fi += fineOf(s); w += s.grams; }); return Math.round((fi / ft - w) * 100) / 100; };
+    var aS = pileAlloy(pileScrap), aF = pileAlloy(pileFresh);
+    var short = p.short > 0.01, separate = !short && aS > -0.005 && aF > -0.005 && (pileScrap.length || pileFresh.length);
+    if (!separate) {
+      pileFresh.forEach(li); pileScrap.forEach(li);
+      if (p.alloy > 0.0005 && !short) { run += p.alloy; var an = !nextDone; if (an) nextDone = true; h += '<li class="' + (an ? 'next' : '') + '">Then alloy <b>' + g3(p.alloy) + ' g</b><span class="sc">scale ' + g3(run) + '</span></li>'; }
+      if (!short && lastS.length) { h += '<li class="mixdone">✔ Mix is now ' + esc(d.melting) + ' purity — scale ' + g3(run) + ' g. Now complete the tree with your own ' + esc(d.melting) + ' scrap:</li>'; lastS.forEach(li); }
+    } else {
+      var total = 0, piles = 0;
+      var pile = function (title, arr, alloy) {
+        if (!arr.length) return;
+        piles++; run = 0;
+        h += '<li class="mixdone pilehead">' + title + '</li>';
+        arr.forEach(li);
+        if (alloy > 0.0005) { run += alloy; var an2 = !nextDone; if (an2) nextDone = true; h += '<li class="' + (an2 ? 'next' : '') + '">Then alloy <b>' + g3(alloy) + ' g</b><span class="sc">scale ' + g3(run) + '</span></li>'; }
+        h += '<li class="mixdone">✔ ' + g3(run) + ' g of ' + esc(d.melting) + ' purity — keep this aside</li>';
+        total += run;
+      };
+      pile('Pile 1 — richer scrap, brought down to ' + esc(d.melting), pileScrap, aS);
+      pile((piles ? 'Pile 2' : 'Pile 1') + ' — fresh metal, brought down to ' + esc(d.melting), pileFresh, aF);
+      run = total;
+      if (piles > 1) h += '<li class="mixdone pilehead">Now put the piles together — scale ' + g3(total) + ' g</li>';
+      if (lastS.length) { h += '<li class="mixdone pilehead">Lastly your own ' + esc(d.melting) + ' scrap (no alloy needed)</li>'; lastS.forEach(li); }
+    }
     h += '</ol>';
     if (!p.steps.length) h += '<div class="hint">Nothing in stock to build this tree from.</div>';
-    if (p.short > 0.01) h += '<div class="bad" style="font-size:13px;font-weight:600">Not enough stock to finish this tree — about ' + g3(p.short) + ' g of fine gold is missing. Add stock first.</div>';
+    if (p.short > 0.01) h += '<div class="bad" style="font-size:13px;font-weight:600">This tree cannot be made to the right purity from the stock you have — about ' + g3(p.short) + ' g of fine gold is missing. No plan shown, because any alloy amount would give a wrong purity. Add fresh metal or richer scrap in Add stock first.</div>';
     if (p.heavier > 0.5) h += '<div class="hint">With these metals the tree comes out about ' + g3(p.heavier) + ' g heavier than your target.</div>';
-    h += '<div class="hint">Order: fresh metal first, then alloy, then your scrap/tree last (same melting first, then closest). Weigh what you really add — the plan adjusts.</div>';
+    h += '<div class="hint">Make each pile separately, put them together, and add your own same-melting scrap last. Scrap is always used before fresh metal. Weigh what you really add — the plan adjusts.</div>';
     card.innerHTML = h;
   }
   function submitIssue() {
