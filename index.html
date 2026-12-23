@@ -246,7 +246,7 @@
     <span><span id="updated"></span> <span class="lnk" id="refreshBtn">refresh</span></span>
   </div>
   <div id="view"><div class="loading">Loading…</div></div>
-  <div class="note" style="text-align:center;margin-top:18px">Portal version 29 · waste by melting</div>
+  <div class="note" style="text-align:center;margin-top:18px">Portal version 30 · waste 75 / 9kt combined</div>
 </div>
 <nav id="nav">
   <button data-view="home" class="active">Home</button>
@@ -447,10 +447,21 @@
   // waste scrap broken down by the melting it came from (mixed waste is removed proportionally)
   function wasteSplit(s) {
     var w = s.wasteByMelting || {}, names = Object.keys(w); if (!names.length) return '';
-    var order = (s.config.meltings || []).map(function (m) { return m.name; });
-    names.sort(function (x, y) { var a = order.indexOf(x), b = order.indexOf(y); return (a < 0 ? 99 : a) - (b < 0 ? 99 : b); });
-    return '<div class="hint" style="margin:10px 0 6px">By melting it came from</div><div class="grid">' + names.map(function (n) {
-      return '<div class="tile' + colourClass(n) + '"><div class="tile-name">' + esc(n) + '</div><div class="tile-val">' + g3(w[n]) + '<small> g</small></div></div>';
+    var meltings = s.config.meltings || [];
+    var base = function (n) { return n.replace(/\s+(Yellow|Rose)\s*$/i, ''); };
+    var count = {}; meltings.forEach(function (m) { var b = base(m.name); count[b] = (count[b] || 0) + 1; });
+    // meltings that exist in both colours (75, 9kt) are shown together as one waste figure
+    var merged = {}, first = {}, order = [];
+    names.forEach(function (n) {
+      var b = base(n), key = (count[b] > 1) ? b : n;
+      if (!(key in merged)) { merged[key] = 0; first[key] = n; order.push(key); }
+      merged[key] += w[n];
+    });
+    var rank = function (key) { var idx = -1; meltings.forEach(function (m, i) { if (idx < 0 && (m.name === key || base(m.name) === key)) idx = i; }); return idx < 0 ? 99 : idx; };
+    order.sort(function (x, y) { return rank(x) - rank(y); });
+    return '<div class="hint" style="margin:10px 0 6px">By melting it came from</div><div class="grid">' + order.map(function (k) {
+      var combined = k !== first[k];
+      return '<div class="tile' + (combined ? '' : colourClass(first[k])) + '"><div class="tile-name">' + esc(k) + (combined ? ' waste' : '') + '</div><div class="tile-val">' + g3(merged[k]) + '<small> g</small></div></div>';
     }).join('') + '</div>';
   }
   function homeHtml() {
