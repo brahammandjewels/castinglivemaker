@@ -65,6 +65,8 @@
   .tile-name{font-size:12px; color:var(--ink-muted); font-weight:500;}
   .tile-val{font-family:'DM Serif Display',serif; font-size:21px; margin-top:2px;}
   .tile-val small{font-family:'DM Sans',sans-serif; font-size:12px; color:var(--ink-faint);}
+  .tile.y{background:#fbf3cf; border-color:#ead98c;}
+  .tile.r{background:#fbe4e2; border-color:#eebcb6;}
   .tile.neg{background:var(--error-bg); border-color:rgba(139,46,46,.35);}
   .tile.neg .tile-val{color:var(--error);}
 
@@ -227,7 +229,7 @@
     <span><span id="updated"></span> <span class="lnk" id="refreshBtn">refresh</span></span>
   </div>
   <div id="view"><div class="loading">Loading…</div></div>
-  <div class="note" style="text-align:center;margin-top:18px">Portal version 21 · waste totals</div>
+  <div class="note" style="text-align:center;margin-top:18px">Portal version 22 · 2-decimal weights</div>
 </div>
 <nav id="nav">
   <button data-view="home" class="active">Home</button>
@@ -250,8 +252,8 @@
   // ════════ helpers ════════
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function g3(n) { return (Number(n) || 0).toFixed(3); }
-  function numOf(v) { var n = parseFloat(v); return isFinite(n) ? n : 0; }
+  function g3(n) { return (Math.round((Number(n) || 0) * 100) / 100).toFixed(2); }   // scale shows 2 decimals
+  function numOf(v) { var n = parseFloat(v); return isFinite(n) ? Math.round(n * 100) / 100 : 0; }
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function uid() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
@@ -320,8 +322,12 @@
     });
   }
 
+  function sortMeltings(list) {
+    var rank = function (n) { return /rose$/i.test(n) ? 1 : 0; };
+    list.sort(function (x, y) { return (y.factor - x.factor) || (rank(x.name) - rank(y.name)) || (x.name < y.name ? -1 : 1); });
+  }
   function applyState(s) {
-    state = s;
+    state = s; sortMeltings(state.config.meltings);
     $('updated').textContent = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
     if (view === 'home' || view === 'history') render();
     else if (view === 'book') { /* the book loads its own data */ }
@@ -391,12 +397,15 @@
   $('nav').onclick = function (e) { var v = e.target.getAttribute('data-view'); if (v) setView(v); };
 
   // ════════ HOME ════════
+  function colourClass(k) { return /yellow$/i.test(k) ? ' y' : /rose$/i.test(k) ? ' r' : ''; }
   function tiles(map) {
     var keys = Object.keys(map);
     if (!keys.length) return '<div class="hint">Nothing set up in the config tab.</div>';
+    var order = state.config.meltings.map(function (m) { return m.name; }).concat(state.config.purities.map(function (p) { return p.name; }));
+    keys.sort(function (x, y) { var i = order.indexOf(x), j = order.indexOf(y); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j); });
     return keys.map(function (k) {
       var v = map[k];
-      return '<div class="tile' + (v < -0.0005 ? ' neg' : '') + '"><div class="tile-name">' + esc(k) + '</div><div class="tile-val">' + g3(v) + '<small> g</small></div></div>';
+      return '<div class="tile' + colourClass(k) + (v < -0.0005 ? ' neg' : '') + '"><div class="tile-name">' + esc(k) + '</div><div class="tile-val">' + g3(v) + '<small> g</small></div></div>';
     }).join('');
   }
   function treeCard(t) {
@@ -444,8 +453,8 @@
   function openReceive(t) {
     var sh = openSheet('Receive Tree ' + t.tree_no,
       '<div class="hint" style="margin:0 0 12px">' + esc(t.melting) + ' · issued <b>' + g3(t.issued_weight) + ' g</b> to ' + esc(t.issued_to) + '</div>' +
-      '<label class="field"><span>Casted tree weight (g)</span><input type="number" step="0.001" inputmode="decimal" id="rCasted"></label>' +
-      '<label class="field"><span>Scrap returned (g) — goes to waste scrap</span><input type="number" step="0.001" inputmode="decimal" id="rScrap" placeholder="0"></label>' +
+      '<label class="field"><span>Casted tree weight (g)</span><input type="number" step="0.01" inputmode="decimal" id="rCasted"></label>' +
+      '<label class="field"><span>Scrap returned (g) — goes to waste scrap</span><input type="number" step="0.01" inputmode="decimal" id="rScrap" placeholder="0"></label>' +
       '<div class="suggest" id="rCalc" style="background:var(--surface-alt);border-color:var(--border-strong);color:var(--ink-muted)">Enter the weights to see the loss.</div>' +
       '<button class="btn-primary" id="rGo">Save weights</button>');
     function calc() {
@@ -469,7 +478,7 @@
   function openSprue(t) {
     var sh = openSheet('Return sprue — Tree ' + t.tree_no,
       '<div class="hint" style="margin:0 0 12px">' + esc(t.melting) + ' · casted tree weighed <b>' + g3(t.casted_weight) + ' g</b></div>' +
-      '<label class="field"><span>Sprue weight after cutting (g)</span><input type="number" step="0.001" inputmode="decimal" id="sSprue"></label>' +
+      '<label class="field"><span>Sprue weight after cutting (g)</span><input type="number" step="0.01" inputmode="decimal" id="sSprue"></label>' +
       '<div class="suggest" id="sCalc" style="background:var(--surface-alt);border-color:var(--border-strong);color:var(--ink-muted)">The sprue goes back into ' + esc(t.melting) + ' stock.</div>' +
       '<button class="btn-primary" id="sGo">Save sprue</button>');
     $('sSprue').oninput = function () {
@@ -509,7 +518,7 @@
     return h + '</optgroup>';
   }
   function rowHtml(sel, grams) {
-    return '<div class="irow"><select class="src">' + srcOptions(sel) + '</select><input type="number" step="0.001" inputmode="decimal" class="ig" placeholder="grams" value="' + (grams || '') + '"><button class="x" type="button" title="remove">×</button></div>';
+    return '<div class="irow"><select class="src">' + srcOptions(sel) + '</select><input type="number" step="0.01" inputmode="decimal" class="ig" placeholder="grams" value="' + (grams || '') + '"><button class="x" type="button" title="remove">×</button></div>';
   }
   function defaultSrc() {
     var used = Array.prototype.map.call(document.querySelectorAll('.src'), function (s) { return s.value; });
@@ -538,12 +547,12 @@
     var h = '<div class="card"><div class="section-label">Melting</div><div class="chip-row" id="meltChips">' +
       cfg.meltings.map(function (m) { return '<div class="chip' + (iss.melting === m.name ? ' selected' : '') + '" data-m="' + esc(m.name) + '">' + esc(m.name) + '</div>'; }).join('') + '</div>' +
       '<div class="two" style="margin-top:12px"><label class="field"><span>Tree number</span><input type="text" id="fTreeNo" maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="from Jayesh"></label>' +
-      '<label class="field"><span>Target weight (g)</span><input type="number" step="0.001" inputmode="decimal" id="fTarget" placeholder="e.g. 240"></label></div>' +
+      '<label class="field"><span>Target weight (g)</span><input type="number" step="0.01" inputmode="decimal" id="fTarget" placeholder="e.g. 240"></label></div>' +
       '<label class="field"><span>Issue to</span><select id="fTo"></select></label></div>';
     h += '<div class="card plancard" id="planCard"></div>';
     h += '<div class="card"><div class="section-label">Put on the scale</div><div id="rows"></div>' +
       '<button class="link" type="button" id="addRow">+ add another</button><div class="rowmsg" id="rowMsg"></div>' +
-      '<label class="field"><span>Weight on the scale now (g)</span><input type="number" step="0.001" inputmode="decimal" id="fScale" placeholder="after adding alloy, type the scale reading"></label></div>';
+      '<label class="field"><span>Weight on the scale now (g)</span><input type="number" step="0.01" inputmode="decimal" id="fScale" placeholder="after adding alloy, type the scale reading"></label></div>';
     h += '<div class="card scalecard" id="scaleCard"></div>';
     h += '<div class="err-box" id="issueErr" style="display:none"></div>';
     h += '<button class="btn-primary" id="issueBtn">Issue tree</button>';
@@ -682,7 +691,7 @@
     sc.forEach(function (m) {
       var have = state.balances.melting_scrap[m.name] || 0; if (have <= 0.0005) return;
       var s = Math.min(have, W, A / m.factor, m.factor < 1 ? B / (1 - m.factor) : Infinity);
-      s = Math.floor(s * 1000) / 1000; if (s < 0.001) return;
+      s = Math.floor(s * 100) / 100; if (s < 0.01) return;
       A -= s * m.factor; B -= s * (1 - m.factor); W -= s;
       steps.push({ kind: 'S', name: m.name, grams: s });
     });
@@ -690,12 +699,12 @@
     state.config.purities.slice().sort(function (x, y) { return y.factor - x.factor; }).forEach(function (p) {
       if (A <= 0.0005 || entered['F|' + p.name]) return;
       var have = state.balances.fresh_metal[p.name] || 0; if (have <= 0.0005) return;
-      var g = Math.min(have, A / p.factor); g = Math.ceil(g * 1000) / 1000 > have ? have : Math.ceil(g * 1000) / 1000;
+      var g = Math.min(have, A / p.factor); g = Math.ceil(g * 100) / 100 > have ? have : Math.ceil(g * 100) / 100;
       A -= g * p.factor; W -= g; steps.push({ kind: 'F', name: p.name, grams: g });
     });
     if (A > 0.01) short = A;
     var allSteps = done.concat(steps); allSteps = allSteps.filter(function (s) { return s.kind === 'F'; }).concat(allSteps.filter(function (s) { return s.kind === 'S'; }));
-    return { steps: allSteps, alloy: Math.max(0, W), heavier: W < -0.0005 ? -W : 0, short: short };
+    return { steps: allSteps, alloy: Math.round(Math.max(0, W) * 100) / 100, heavier: W < -0.0005 ? -W : 0, short: short };
   }
   function renderPlan(d) {
     var card = $('planCard'); if (!card) return;
@@ -768,7 +777,7 @@
       '<div class="chip minus' + (sf.movement === 'debit' ? ' selected' : '') + '" data-mv="debit">Remove (−)</div></div>';
     h += '<label class="field"><span>' + (sf.category === 'fresh_metal' ? 'Purity' : 'Melting') + '</span><select id="sType">' +
       types.map(function (t) { return '<option>' + esc(t.name) + '</option>'; }).join('') + '</select></label>';
-    h += '<label class="field"><span>Weight (g)</span><input type="number" step="0.001" inputmode="decimal" id="sGrams" placeholder="grams"></label>';
+    h += '<label class="field"><span>Weight (g)</span><input type="number" step="0.01" inputmode="decimal" id="sGrams" placeholder="grams"></label>';
     h += '<label class="field"><span>Note' + (sf.reason === 'adjustment' ? ' (required)' : ' (optional)') + '</span><input type="text" id="sNote" placeholder="' +
       (sf.reason === 'scrap_in' ? 'e.g. from Rakesh' : sf.reason === 'adjustment' ? 'why is this being corrected?' : 'e.g. bill number') + '"></label></div>';
     h += '<button class="btn-primary" id="stockBtn">Save to stock</button>';
@@ -854,7 +863,7 @@
     h += '<div class="finebox"><div><span>Total opening fine</span><b>' + g3(fo.tot) + ' g</b></div><div><span>Total closing fine</span><b>' + g3(fc.tot) + ' g</b></div></div>' +
       '<div class="finebox"><div><span>Waste scrap — opening</span><b>' + g3(wOpen) + ' g</b></div><div><span>Waste scrap — closing</span><b>' + g3(wClose) + ' g</b></div></div>' +
       (oeN ? '<div class="finebox"><div style="flex:1"><span>Opening entries added this day (' + oeN + ') — fine total</span><b>' + g3(oeFine) + ' g</b></div></div>' : '') +
-      '<div class="hint">Pure gold = weight × fineness (e.g. 150 g of 92 × 91.80% = 137.700 g). Waste scrap is not counted.</div></div>';
+      '<div class="hint">Pure gold = weight × fineness (e.g. 150 g of 92 × 91.80% = 137.70 g). Waste scrap is not counted.</div></div>';
 
     var T = b.trees, sum = function (k) { return T.reduce(function (a, t) { return a + (Number(t[k]) || 0); }, 0); };
     h += '<div class="card bookpage breakbefore"><div class="section-label">Trees · ' + nice + '</div>';
