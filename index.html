@@ -246,7 +246,7 @@
     <span><span id="updated"></span> <span class="lnk" id="refreshBtn">refresh</span></span>
   </div>
   <div id="view"><div class="loading">Loading…</div></div>
-  <div class="note" style="text-align:center;margin-top:18px">Portal version 30 · waste 75 / 9kt combined</div>
+  <div class="note" style="text-align:center;margin-top:18px">Portal version 31 · machine recovery</div>
 </div>
 <nav id="nav">
   <button data-view="home" class="active">Home</button>
@@ -825,6 +825,7 @@
     { id: 'fresh_purchase', label: 'Fresh metal bought', cat: 'fresh_metal' },
     { id: 'scrap_in', label: 'Scrap / tree received', cat: 'melting_scrap' },
     { id: 'opening_balance', label: 'Opening balance', cat: null },
+    { id: 'machine_recovery', label: 'Machine recovery (Jayesh)', cat: 'waste_scrap' },
     { id: 'waste_melt', label: 'Melt waste → lagdi', cat: 'waste_scrap' },
     { id: 'adjustment', label: 'Adjustment', cat: null }
   ];
@@ -858,7 +859,7 @@
       types.map(function (t) { return '<option>' + esc(t.name) + '</option>'; }).join('') + '</select></label>';
     h += '<label class="field"><span>Weight (g)</span><input type="number" step="0.01" inputmode="decimal" id="sGrams" placeholder="grams"></label>';
     h += '<label class="field"><span>Note' + (sf.reason === 'adjustment' ? ' (required)' : ' (optional)') + '</span><input type="text" id="sNote" placeholder="' +
-      (sf.reason === 'scrap_in' ? 'e.g. from Rakesh' : sf.reason === 'adjustment' ? 'why is this being corrected?' : 'e.g. bill number') + '"></label></div>';
+      (sf.reason === 'machine_recovery' ? 'e.g. dust / floor / machine clean-up' : sf.reason === 'scrap_in' ? 'e.g. from Rakesh' : sf.reason === 'adjustment' ? 'why is this being corrected?' : 'e.g. bill number') + '"></label></div>';
     h += '<button class="btn-primary" id="stockBtn">Save to stock</button>';
     h += '<div class="note" style="margin-top:12px">Weights are never edited or deleted — a mistake is fixed with an Adjustment, so the full trail stays in the sheet.</div>';
     return h;
@@ -949,7 +950,7 @@
   function bookHtml(b) {
     var d = b.day.split('-'), nice = d[2] + '-' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(d[1]) - 1] + '-' + d[0];
     var short = { '100% fine': 'Fine', '99.5% fine': '99.5', '92 Yellow': '92', '75 Yellow': '75 Y', '75 Rose': '75 R', '9kt Yellow': '9kt Y', '9kt Rose': '9kt R', 'Waste scrap': 'Waste' };
-    var why = { fresh_purchase: 'Fresh metal bought', scrap_in: 'Scrap / tree received', opening_balance: 'Opening entry', adjustment: 'Adjustment', tree_issue: 'Issued', casting_scrap_return: 'Waste scrap from casting', sprue_return: 'Sprue back', tree_void: 'Tree voided', waste_melt: 'Waste melted → lagdi to refining' };
+    var why = { fresh_purchase: 'Fresh metal bought', scrap_in: 'Scrap / tree received', opening_balance: 'Opening entry', adjustment: 'Adjustment', tree_issue: 'Issued', casting_scrap_return: 'Waste scrap from casting', sprue_return: 'Sprue back', tree_void: 'Tree voided', waste_melt: 'Waste melted → lagdi to refining', machine_recovery: 'Machine recovery from Jayesh' };
     var z = function (v) { return Math.abs(v) < 0.0005 ? '' : g3(v); };
     var h = '<div class="card bookpage"><div class="section-label">Brahammand Jewels — Casting book · ' + nice + '</div><div class="bookwrap"><table class="ruled"><tr><th>Particulars</th>' +
       b.columns.map(function (c) { return '<th>' + esc(short[c] || c) + '</th>'; }).join('') + '<th>By</th></tr>';
@@ -979,11 +980,12 @@
     var M = b.melts || [], mMelted = 0, mLagdi = 0, mLoss = 0;
     M.forEach(function (m) { mMelted += Number(m.waste_melted) || 0; mLagdi += Number(m.lagdi_weight) || 0; mLoss += Number(m.loss) || 0; });
     var treeLoss = T.reduce(function (a, t) { return a + ((t.status === 'closed' || t.status === 'received') ? (Number(t.loss) || 0) : 0); }, 0);
-    var net = treeLoss + mLoss;
+    var rec = Number(b.machineRecovery) || 0;
+    var net = treeLoss + mLoss - rec;
     var tail = '';
     if (M.length) tail += '<div class="section-label" style="margin-top:14px">Waste melted → lagdi to refining</div><div class="bookwrap"><table class="ruled"><tr><th>Time</th><th>Waste melted</th><th>Lagdi</th><th>Loss</th><th>Loss %</th><th>Sent to</th></tr>' +
       M.map(function (m) { var t = lossTone(m.loss, m.loss_pct); return '<tr><td>' + fmtDT(m.melted_at) + '</td><td>' + g3(m.waste_melted) + '</td><td>' + g3(m.lagdi_weight) + '</td><td class="tone-' + t + '">' + g3(m.loss) + '</td><td class="tone-' + t + '">' + Number(m.loss_pct).toFixed(2) + '%</td><td class="by">' + esc(m.sent_to) + '</td></tr>'; }).join('') + '</table></div>';
-    if (T.length || M.length) tail += '<div class="finebox"><div><span>Trees loss</span><b>' + g3(treeLoss) + ' g</b></div><div><span>Waste-melt loss</span><b>' + g3(mLoss) + ' g</b></div><div><span>Net casting loss</span><b>' + g3(net) + ' g</b></div></div>';
+    if (T.length || M.length || rec) tail += '<div class="finebox"><div><span>Trees loss</span><b>' + g3(treeLoss) + ' g</b></div><div><span>Waste-melt loss</span><b>' + g3(mLoss) + ' g</b></div><div><span>Machine recovery</span><b>− ' + g3(rec) + ' g</b></div><div><span>Net casting loss</span><b>' + g3(net) + ' g</b></div></div>';
     h += '<div class="card bookpage breakbefore"><div class="section-label">Trees · ' + nice + '</div>';
     if (!T.length) return h + '<div class="hint">No trees issued on this day.</div>' + tail + '</div>';
     h += '<div class="bookwrap"><table class="ruled"><tr><th>Tree no</th><th>Melting</th><th>Weight</th><th>Cast wt</th><th>Scrap</th><th>Sprue</th><th>Pieces</th><th>Loss</th><th>Loss %</th><th>To</th></tr>' +
