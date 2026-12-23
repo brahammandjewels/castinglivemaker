@@ -65,6 +65,10 @@
   .tile-name{font-size:12px; color:var(--ink-muted); font-weight:500;}
   .tile-val{font-family:'DM Serif Display',serif; font-size:21px; margin-top:2px;}
   .tile-val small{font-family:'DM Sans',sans-serif; font-size:12px; color:var(--ink-faint);}
+  #meltChips{display:grid; grid-template-columns:1fr 1fr; gap:8px;}
+  #meltChips .chip{text-align:center; padding:13px 8px;}
+  #meltChips .chip.y:not(.selected){background:#fbf3cf; border-color:#ead98c;}
+  #meltChips .chip.r:not(.selected){background:#fbe4e2; border-color:#eebcb6;}
   .tile.y{background:#fbf3cf; border-color:#ead98c;}
   .tile.r{background:#fbe4e2; border-color:#eebcb6;}
   .tile.neg{background:var(--error-bg); border-color:rgba(139,46,46,.35);}
@@ -229,7 +233,7 @@
     <span><span id="updated"></span> <span class="lnk" id="refreshBtn">refresh</span></span>
   </div>
   <div id="view"><div class="loading">Loading…</div></div>
-  <div class="note" style="text-align:center;margin-top:18px">Portal version 22 · 2-decimal weights</div>
+  <div class="note" style="text-align:center;margin-top:18px">Portal version 23 · melting grid</div>
 </div>
 <nav id="nav">
   <button data-view="home" class="active">Home</button>
@@ -545,7 +549,7 @@
     if (!iss) resetIssue();
     var cfg = state.config;
     var h = '<div class="card"><div class="section-label">Melting</div><div class="chip-row" id="meltChips">' +
-      cfg.meltings.map(function (m) { return '<div class="chip' + (iss.melting === m.name ? ' selected' : '') + '" data-m="' + esc(m.name) + '">' + esc(m.name) + '</div>'; }).join('') + '</div>' +
+      cfg.meltings.map(function (m) { return '<div class="chip' + colourClass(m.name) + (iss.melting === m.name ? ' selected' : '') + '" data-m="' + esc(m.name) + '">' + esc(m.name) + '</div>'; }).join('') + '</div>' +
       '<div class="two" style="margin-top:12px"><label class="field"><span>Tree number</span><input type="text" id="fTreeNo" maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="from Jayesh"></label>' +
       '<label class="field"><span>Target weight (g)</span><input type="number" step="0.01" inputmode="decimal" id="fTarget" placeholder="e.g. 240"></label></div>' +
       '<label class="field"><span>Issue to</span><select id="fTo"></select></label></div>';
