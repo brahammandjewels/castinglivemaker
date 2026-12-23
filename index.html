@@ -212,7 +212,7 @@
     <span><span id="updated"></span> <span class="lnk" id="refreshBtn">refresh</span></span>
   </div>
   <div id="view"><div class="loading">Loading…</div></div>
-  <div class="note" style="text-align:center;margin-top:18px">Portal version 12 · suggested plan</div>
+  <div class="note" style="text-align:center;margin-top:18px">Portal version 14 · waste scrap</div>
 </div>
 <nav id="nav">
   <button data-view="home" class="active">Home</button>
@@ -402,6 +402,7 @@
   function homeHtml() {
     var s = state, h = '';
     h += '<div class="card"><div class="section-label">Scrap &amp; tree stock</div><div class="grid">' + tiles(s.balances.melting_scrap) + '</div></div>';
+    if (s.balances.waste_scrap) h += '<div class="card"><div class="section-label">Waste scrap (from casting — not reused)</div><div class="grid">' + tiles(s.balances.waste_scrap) + '</div></div>';
     h += '<div class="card"><div class="section-label">Fresh metal stock</div><div class="grid">' + tiles(s.balances.fresh_metal) + '</div></div>';
     h += '<div class="section-title">With casting <span>' + s.openTrees.length + '</span></div>';
     h += s.openTrees.length ? s.openTrees.map(treeCard).join('') : '<div class="empty">No trees out right now.<br>Tap “Issue tree” to start one.</div>';
@@ -424,7 +425,7 @@
     var sh = openSheet('Receive Tree ' + t.tree_no,
       '<div class="hint" style="margin:0 0 12px">' + esc(t.melting) + ' · issued <b>' + g3(t.issued_weight) + ' g</b> to ' + esc(t.issued_to) + '</div>' +
       '<label class="field"><span>Casted tree weight (g)</span><input type="number" step="0.001" inputmode="decimal" id="rCasted"></label>' +
-      '<label class="field"><span>Scrap returned (g)</span><input type="number" step="0.001" inputmode="decimal" id="rScrap" placeholder="0"></label>' +
+      '<label class="field"><span>Scrap returned (g) — goes to waste scrap</span><input type="number" step="0.001" inputmode="decimal" id="rScrap" placeholder="0"></label>' +
       '<div class="suggest" id="rCalc" style="background:var(--surface-alt);border-color:var(--border-strong);color:var(--ink-muted)">Enter the weights to see the loss.</div>' +
       '<button class="btn-primary" id="rGo">Save weights</button>');
     function calc() {
@@ -517,7 +518,7 @@
     h += '<div class="card plancard" id="planCard"></div>';
     h += '<div class="card"><div class="section-label">Put on the scale</div><div id="rows"></div>' +
       '<button class="link" type="button" id="addRow">+ add another</button><div class="rowmsg" id="rowMsg"></div>' +
-      '<label class="field"><span>Alloy added (g)</span><input type="number" step="0.001" inputmode="decimal" id="fAlloy" placeholder="after the metals, add alloy"></label></div>';
+      '<label class="field"><span>Weight on the scale now (g)</span><input type="number" step="0.001" inputmode="decimal" id="fScale" placeholder="after adding alloy, type the scale reading"></label></div>';
     h += '<div class="card scalecard" id="scaleCard"></div>';
     h += '<div class="err-box" id="issueErr" style="display:none"></div>';
     h += '<button class="btn-primary" id="issueBtn">Issue tree</button>';
@@ -539,7 +540,7 @@
     $('rows').onclick = function (e) {
       if (e.target.className === 'x' && $('rows').querySelectorAll('.irow').length > 1) { e.target.parentNode.remove(); updateIssue(); }
     };
-    ['fTarget', 'fAlloy'].forEach(function (id) { $(id).oninput = updateIssue; });
+    ['fTarget', 'fScale'].forEach(function (id) { $(id).oninput = updateIssue; });
     $('view').oninput = function (e) { if (e.target.classList.contains('ig')) updateIssue(); };
     $('view').onchange = function (e) { if (e.target.classList.contains('src') || e.target.id === 'fTo') { if (e.target.id === 'fTo') lsSet(K_TO, e.target.value); updateIssue(); } };
     $('planCard').onclick = function (e) {
@@ -559,7 +560,10 @@
       if (v.charAt(0) === 'S') { scrapRows.push({ melting: name, grams: g }); scrap += g; } else fresh.push({ purity: name, grams: g });
       items.push({ kind: v.charAt(0), name: name, grams: g });
     });
-    return { melting: iss.melting, treeNo: $('fTreeNo').value.trim(), target: numOf($('fTarget').value), to: $('fTo').value, scrap: scrap, scrapRows: scrapRows, fresh: fresh, items: items, alloy: numOf($('fAlloy').value) };
+    var metal = 0; items.forEach(function (it) { metal += it.grams; });
+    var scaleIn = numOf($('fScale').value), alloy = 0, scaleLow = false;
+    if (scaleIn > 0) { alloy = scaleIn - metal; if (alloy < -0.0005) { scaleLow = true; alloy = 0; } else if (alloy < 0) alloy = 0; }
+    return { melting: iss.melting, treeNo: $('fTreeNo').value.trim(), target: numOf($('fTarget').value), to: $('fTo').value, scrap: scrap, scrapRows: scrapRows, fresh: fresh, items: items, alloy: alloy, scaleIn: scaleIn, scaleLow: scaleLow };
   }
   function calcIssue(d) {
     var m = findM(d.melting); if (!m) return null;
@@ -592,7 +596,9 @@
     });
     if (over) msgs.push('Scrap/tree (' + g3(d.scrap) + ' g) is more than the target weight (' + g3(d.target) + ' g). Use less scrap or raise the target.');
     $('rowMsg').innerHTML = msgs.map(function (m) { return '<div class="bad">' + esc(m) + '</div>'; }).join('');
-    var ib = $('issueBtn'); if (ib.textContent !== 'Saving…') ib.disabled = over;
+    if (d.scaleLow) msgs.push('The scale reading (' + g3(d.scaleIn) + ' g) is less than the metals you listed (' + g3(c.metal) + ' g). Check the weights or the reading.');
+    $('rowMsg').innerHTML = msgs.map(function (m) { return '<div class="bad">' + esc(m) + '</div>'; }).join('');
+    var ib = $('issueBtn'); if (ib.textContent !== 'Saving…') ib.disabled = over || d.scaleLow;
 
     // the scale
     var need = Math.max(0, c.alloyNeed), finalRead = c.metal + need, onScale = c.total;
@@ -611,6 +617,7 @@
     else {
       h += '<div class="scale-next">' + (remain > 0.0005 ? 'Now add alloy: <b>' + g3(remain) + ' g</b>' : (d.target > 0 && finalRead < d.target - TARGET_TOL_G ? '<b>Keep adding — see the plan</b>' : '<b>Alloy done ✓</b>')) + '</div>';
       h += '<div class="scale-final">Final reading should be <b>' + g3(finalRead) + ' g</b></div>';
+      if (d.alloy > 0) h += '<div class="scale-final">Alloy added so far: <b>' + g3(d.alloy) + ' g</b></div>';
       if (d.alloy > 0 && Math.abs(d.alloy - need) > 0.5) h += '<div class="scale-warn">Alloy is ' + g3(Math.abs(d.alloy - need)) + ' g ' + (d.alloy > need ? 'more' : 'less') + ' than needed for ' + esc(d.melting) + '.</div>';
       if (d.target > 0 && Math.abs(finalRead - d.target) > TARGET_TOL_G) h += '<div class="scale-warn">That is ' + g3(Math.abs(finalRead - d.target)) + ' g ' + (finalRead > d.target ? 'above' : 'below') + ' your ' + g3(d.target) + ' g target.</div>';
     }
@@ -676,12 +683,13 @@
   function submitIssue() {
     var d = readIssue();
     if (d.target > 0 && d.scrap - d.target > TARGET_TOL_G) return toast('Scrap/tree is more than the target weight', 'fail');
+    if (d.scaleLow) return toast('Scale reading is less than the metals added', 'fail');
     if (!d.treeNo) return toast('Enter the tree number from Jayesh', 'fail');
     if (!d.melting) return toast('Pick a melting', 'fail');
     if (d.target <= 0) return toast('Enter the target tree weight', 'fail');
     var c = calcIssue(d);
     if (c.total <= 0) return toast('Add scrap, fresh metal or alloy', 'fail');
-    if (c.alloyNeed - d.alloy > 0.5 && !confirm('Alloy added is ' + g3(d.alloy) + ' g but about ' + g3(c.alloyNeed) + ' g is needed. Issue anyway?')) return;
+    if (c.alloyNeed - d.alloy > 0.5 && !confirm('Alloy added (scale reading minus metals) is ' + g3(d.alloy) + ' g but about ' + g3(c.alloyNeed) + ' g is needed. Issue anyway?')) return;
     var payload = { treeNo: d.treeNo, melting: d.melting, targetWeight: d.target, issuedTo: d.to, by: user, scrap: d.scrapRows.filter(function (r) { return r.grams > 0; }), alloyGrams: d.alloy, requestId: iss.requestId,
       fresh: d.fresh.filter(function (f) { return f.grams > 0; }) };
     send('issueTree', payload, $('issueBtn')).then(function (r) {
@@ -702,12 +710,13 @@
     if (!sf) resetStock();
     var r = REASONS.filter(function (x) { return x.id === sf.reason; })[0];
     if (r.cat) sf.category = r.cat;
-    var types = sf.category === 'fresh_metal' ? state.config.purities : state.config.meltings;
+    var types = sf.category === 'fresh_metal' ? state.config.purities : sf.category === 'waste_scrap' ? [{ name: 'Waste scrap' }] : state.config.meltings;
     var h = '<div class="card"><div class="section-label">What happened?</div><div class="chip-row" id="rsChips">' +
       REASONS.map(function (x) { return '<div class="chip' + (x.id === sf.reason ? ' selected' : '') + '" data-r="' + x.id + '">' + x.label + '</div>'; }).join('') + '</div>';
     if (!r.cat) h += '<div class="chip-row" id="catChips" style="margin-top:10px">' +
       '<div class="chip' + (sf.category === 'fresh_metal' ? ' selected' : '') + '" data-c="fresh_metal">Fresh metal</div>' +
-      '<div class="chip' + (sf.category === 'melting_scrap' ? ' selected' : '') + '" data-c="melting_scrap">Scrap / tree</div></div>';
+      '<div class="chip' + (sf.category === 'melting_scrap' ? ' selected' : '') + '" data-c="melting_scrap">Scrap / tree</div>' +
+      ((sf.reason === 'adjustment' || sf.reason === 'opening_balance') ? '<div class="chip' + (sf.category === 'waste_scrap' ? ' selected' : '') + '" data-c="waste_scrap">Waste scrap</div>' : '') + '</div>';
     if (sf.reason === 'adjustment') h += '<div class="chip-row" id="mvChips" style="margin-top:10px">' +
       '<div class="chip' + (sf.movement === 'credit' ? ' selected' : '') + '" data-mv="credit">Add (+)</div>' +
       '<div class="chip minus' + (sf.movement === 'debit' ? ' selected' : '') + '" data-mv="debit">Remove (−)</div></div>';
@@ -774,8 +783,8 @@
   }
   function bookHtml(b) {
     var d = b.day.split('-'), nice = d[2] + '-' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(d[1]) - 1] + '-' + d[0];
-    var short = { '100% fine': 'Fine', '99.5% fine': '99.5', '92 Yellow': '92', '75 Yellow': '75 Y', '75 Rose': '75 R', '9kt Yellow': '9kt Y', '9kt Rose': '9kt R' };
-    var why = { fresh_purchase: 'Fresh metal bought', scrap_in: 'Scrap / tree received', opening_balance: 'Opening entry', adjustment: 'Adjustment', tree_issue: 'Issued', casting_scrap_return: 'Scrap back', sprue_return: 'Sprue back', tree_void: 'Tree voided' };
+    var short = { '100% fine': 'Fine', '99.5% fine': '99.5', '92 Yellow': '92', '75 Yellow': '75 Y', '75 Rose': '75 R', '9kt Yellow': '9kt Y', '9kt Rose': '9kt R', 'Waste scrap': 'Waste' };
+    var why = { fresh_purchase: 'Fresh metal bought', scrap_in: 'Scrap / tree received', opening_balance: 'Opening entry', adjustment: 'Adjustment', tree_issue: 'Issued', casting_scrap_return: 'Waste scrap from casting', sprue_return: 'Sprue back', tree_void: 'Tree voided' };
     var z = function (v) { return Math.abs(v) < 0.0005 ? '' : g3(v); };
     var h = '<div class="card bookpage"><div class="section-label">Brahammand Jewels — Casting book · ' + nice + '</div><div class="bookwrap"><table class="ruled"><tr><th>Particulars</th>' +
       b.columns.map(function (c) { return '<th>' + esc(short[c] || c) + '</th>'; }).join('') + '<th>By</th></tr>';
