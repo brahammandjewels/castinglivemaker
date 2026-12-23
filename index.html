@@ -109,6 +109,13 @@
   .scalecard.good .scale-next b{color:#fff;}
   .scalecard.good .scalebar{background:#14653a;}
   .scale-ok{font-size:15px; font-weight:700; background:rgba(255,255,255,.18); border-radius:10px; padding:7px 10px; margin-bottom:10px; text-align:center;}
+  .purity{display:grid; grid-template-columns:1fr 1fr; gap:6px 12px; margin:2px 0 12px; padding:10px 12px; border-radius:12px; background:#34312c;}
+  .purity span{display:block; font-size:11px; letter-spacing:.07em; text-transform:uppercase; color:#b9ad90;}
+  .purity b{font-size:24px; font-weight:600; font-variant-numeric:tabular-nums;}
+  .purity .pmsg{grid-column:1/3; font-size:14px; font-weight:700;}
+  .purity.pbad{background:#5a2a24;} .purity.pbad .pmsg{color:#ffb4a8;}
+  .purity.pok .pmsg{color:#d6f5e1;}
+  .scalecard.good .purity{background:rgba(255,255,255,.16);} .scalecard.good .purity span{color:#d6f5e1;}
   .scale-label{font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:#b9ad90;}
   .scale-num{font-family:'DM Serif Display',serif; font-size:46px; line-height:1.1; margin:2px 0 10px; font-variant-numeric:tabular-nums;}
   .scale-num small{font-size:18px; color:#b9ad90;}
@@ -219,7 +226,7 @@
     <span><span id="updated"></span> <span class="lnk" id="refreshBtn">refresh</span></span>
   </div>
   <div id="view"><div class="loading">Loading…</div></div>
-  <div class="note" style="text-align:center;margin-top:18px">Portal version 16 · fine totals</div>
+  <div class="note" style="text-align:center;margin-top:18px">Portal version 18 · purity lock</div>
 </div>
 <nav id="nav">
   <button data-view="home" class="active">Home</button>
@@ -235,6 +242,7 @@
 
   // ════════ SETTINGS ════════
   var API_URL = 'https://script.google.com/macros/s/AKfycbyLmgZbnXbxx6YkdpxZY_yU--lxXHqyBSZc3yY3cDr0dKyUGRDWM9Wi4KdvoaLaR_xo/exec';   // from Apps Script → Deploy → Web app URL
+  var PURITY_TOL = 0.002;                         // tree purity must be within +/- 0.20 percentage points (same rule is enforced on the server)
   var TARGET_TOL_G = 10;                          // target weight is only a guide: +/- this many grams is fine
   var ALLOY_TOLERANCE_G = 0.05;                   // alloy difference above this shows amber
 
@@ -609,7 +617,8 @@
     $('rowMsg').innerHTML = msgs.map(function (m) { return '<div class="bad">' + esc(m) + '</div>'; }).join('');
     if (d.scaleLow) msgs.push('The scale reading (' + g3(d.scaleIn) + ' g) is less than the metals you listed (' + g3(c.metal) + ' g). Check the weights or the reading.');
     $('rowMsg').innerHTML = msgs.map(function (m) { return '<div class="bad">' + esc(m) + '</div>'; }).join('');
-    var ib = $('issueBtn'); if (ib.textContent !== 'Saving…') ib.disabled = over || d.scaleLow;
+    var W = c.total, pur = W > 0 ? c.fine / W : 0, dev = pur - c.m.factor, purOk = c.metal > 0 && Math.abs(dev) <= PURITY_TOL + 1e-9;
+    var ib = $('issueBtn'); if (ib.textContent !== 'Saving…') ib.disabled = over || d.scaleLow || (c.metal > 0 && !purOk);
 
     // the scale
     var need = Math.max(0, c.alloyNeed), finalRead = c.metal + need, onScale = c.total;
@@ -621,6 +630,11 @@
     if (remain > 0.0005) segs += '<i class="ghost" style="width:' + (remain / maxS * 100) + '%"></i>';
     var band = d.target > 0 ? '<b class="band" style="left:' + (Math.max(0, d.target - TARGET_TOL_G) / maxS * 100) + '%;width:' + (2 * TARGET_TOL_G / maxS * 100) + '%"></b><b class="mark" style="left:' + (d.target / maxS * 100) + '%"></b>' : '';
     var h = '<div class="scale-label">On the scale now</div><div class="scale-num">' + g3(onScale) + '<small> g</small></div>';
+    if (c.metal > 0) {
+      var alloyDelta = d.alloy - need;
+      var pmsg = purOk ? '✓ Purity is right' : (dev > 0 ? '✗ Too little alloy — add ' + g3(Math.max(0, need - d.alloy)) + ' g more' : '✗ Too much alloy — about ' + g3(alloyDelta) + ' g too much');
+      h += '<div class="purity ' + (purOk ? 'pok' : 'pbad') + '"><div><span>Purity now</span><b>' + (pur * 100).toFixed(2) + '%</b></div><div><span>Needed (' + esc(d.melting) + ')</span><b>' + (c.m.factor * 100).toFixed(2) + '%</b></div><div class="pmsg">' + pmsg + '</div></div>';
+    }
     h += '<div class="scalebar">' + band + '<div class="segs">' + segs + '</div></div>';
     h += '<div class="legend"><span><i style="background:#b8903f"></i>scrap</span><span><i style="background:#e6cf8f"></i>fresh</span><span><i style="background:#9aa0a6"></i>alloy</span>' + (d.target > 0 ? '<span><i class="tg"></i>target ±' + TARGET_TOL_G + '</span>' : '') + '</div>';
     if (c.metal <= 0) h += '<div class="scale-hint">Add what goes on the scale below. The scale and the alloy to add show up here.</div>';
@@ -629,10 +643,9 @@
       h += '<div class="scale-next">' + (remain > 0.0005 ? 'Now add alloy: <b>' + g3(remain) + ' g</b>' : (d.target > 0 && finalRead < d.target - TARGET_TOL_G ? '<b>Keep adding — see the plan</b>' : '<b>Alloy done ✓</b>')) + '</div>';
       h += '<div class="scale-final">Final reading should be <b>' + g3(finalRead) + ' g</b></div>';
       if (d.alloy > 0) h += '<div class="scale-final">Alloy added so far: <b>' + g3(d.alloy) + ' g</b></div>';
-      if (d.alloy > 0 && Math.abs(d.alloy - need) > 0.5) h += '<div class="scale-warn">Alloy is ' + g3(Math.abs(d.alloy - need)) + ' g ' + (d.alloy > need ? 'more' : 'less') + ' than needed for ' + esc(d.melting) + '.</div>';
       if (d.target > 0 && Math.abs(finalRead - d.target) > TARGET_TOL_G) h += '<div class="scale-warn">That is ' + g3(Math.abs(finalRead - d.target)) + ' g ' + (finalRead > d.target ? 'above' : 'below') + ' your ' + g3(d.target) + ' g target.</div>';
     }
-    var good = c.metal > 0 && c.alloyNeed >= -0.0005 && Math.abs(d.alloy - need) <= 0.5 && !d.scaleLow && !msgs.length && (!(d.target > 0) || Math.abs(onScale - d.target) <= TARGET_TOL_G);
+    var good = c.metal > 0 && purOk && !d.scaleLow && !msgs.length && (!(d.target > 0) || Math.abs(onScale - d.target) <= TARGET_TOL_G);
     card.classList.toggle('good', good);
     if (good) h = '<div class="scale-ok">✓ Tree is correct — ready to issue</div>' + h;
     card.innerHTML = h;
@@ -703,7 +716,7 @@
     if (d.target <= 0) return toast('Enter the target tree weight', 'fail');
     var c = calcIssue(d);
     if (c.total <= 0) return toast('Add scrap, fresh metal or alloy', 'fail');
-    if (c.alloyNeed - d.alloy > 0.5 && !confirm('Alloy added (scale reading minus metals) is ' + g3(d.alloy) + ' g but about ' + g3(c.alloyNeed) + ' g is needed. Issue anyway?')) return;
+    if (c.metal > 0 && Math.abs((c.total > 0 ? c.fine / c.total : 0) - c.m.factor) > PURITY_TOL + 1e-9) return toast('Purity is off — fix the alloy first', 'fail');
     var payload = { treeNo: d.treeNo, melting: d.melting, targetWeight: d.target, issuedTo: d.to, by: user, scrap: d.scrapRows.filter(function (r) { return r.grams > 0; }), alloyGrams: d.alloy, requestId: iss.requestId,
       fresh: d.fresh.filter(function (f) { return f.grams > 0; }) };
     send('issueTree', payload, $('issueBtn')).then(function (r) {
@@ -816,7 +829,10 @@
     var fo = fineRow(b.rows.opening), fc = fineRow(b.rows.closing);
     h += '<tr class="bal"><td>Opening fine (pure)</td>' + fo.cells + '<td></td></tr>';
     h += '<tr class="bal"><td>Closing fine (pure)</td>' + fc.cells + '<td></td></tr></table></div>';
+    var oeFine = 0, oeN = 0;
+    b.lines.forEach(function (l) { if (l.reason === 'opening_balance') { oeN++; l.cells.forEach(function (v, i) { oeFine += v * fac(b.columns[i]); }); } });
     h += '<div class="finebox"><div><span>Total opening fine</span><b>' + g3(fo.tot) + ' g</b></div><div><span>Total closing fine</span><b>' + g3(fc.tot) + ' g</b></div></div>' +
+      (oeN ? '<div class="finebox"><div style="flex:1"><span>Opening entries added this day (' + oeN + ') — fine total</span><b>' + g3(oeFine) + ' g</b></div></div>' : '') +
       '<div class="hint">Pure gold = weight × fineness (e.g. 150 g of 92 × 91.80% = 137.700 g). Waste scrap is not counted.</div></div>';
 
     var T = b.trees, sum = function (k) { return T.reduce(function (a, t) { return a + (Number(t[k]) || 0); }, 0); };
