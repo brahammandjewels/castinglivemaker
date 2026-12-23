@@ -186,7 +186,9 @@
   .hc-cell{background:var(--surface-alt); border-radius:10px; padding:7px 9px;}
   .hc-cell span{display:block; font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-faint);}
   .hc-cell b{font-size:15px; font-weight:600; font-variant-numeric:tabular-nums;} .hc-cell small{font-size:11px; font-weight:500; color:var(--ink-faint);}
-  .hc-cell.bad{background:var(--error-bg);} .hc-cell.bad b{color:var(--error);}
+  .hc-cell.high{background:var(--error-bg);} .hc-cell.high b{color:var(--error);}
+  .hc-cell.gain{background:var(--success-bg);} .hc-cell.gain b{color:var(--success);}
+  .tone-gain{color:var(--success);} .tone-high{color:var(--error);}
   .tree-sub{font-size:13px; color:var(--ink-muted); margin-top:5px; line-height:1.5;}
   .tree-actions{display:flex; gap:8px; margin-top:12px;}
   .tree-actions .btn-small.gold{flex:1}
@@ -242,7 +244,7 @@
     <span><span id="updated"></span> <span class="lnk" id="refreshBtn">refresh</span></span>
   </div>
   <div id="view"><div class="loading">Loading…</div></div>
-  <div class="note" style="text-align:center;margin-top:18px">Portal version 24 · tidy history</div>
+  <div class="note" style="text-align:center;margin-top:18px">Portal version 25 · waste melt</div>
 </div>
 <nav id="nav">
   <button data-view="home" class="active">Home</button>
@@ -410,6 +412,9 @@
   $('nav').onclick = function (e) { var v = e.target.getAttribute('data-view'); if (v) setView(v); };
 
   // ════════ HOME ════════
+  // loss colours: negative loss (gain) = green, loss above LOSS_HIGH_PCT = red, otherwise normal
+  var LOSS_HIGH_PCT = 0.5;
+  function lossTone(loss, pct) { return Number(loss) < -0.0005 ? 'gain' : (Number(pct) > LOSS_HIGH_PCT ? 'high' : ''); }
   function colourClass(k) { return /yellow$/i.test(k) ? ' y' : /rose$/i.test(k) ? ' r' : ''; }
   function tiles(map) {
     var keys = Object.keys(map);
@@ -428,7 +433,7 @@
       actions = '<button class="btn-small gold" data-act="receive" data-tree="' + esc(t.tree_id) + '">Receive back</button><button class="btn-small danger" data-act="void" data-tree="' + esc(t.tree_id) + '">Void</button>';
     } else if (st === 'received') {
       badge = '<span class="badge received">Weighed · sprue pending</span>';
-      line2 = '<br>Casted ' + g3(t.casted_weight) + ' g · scrap ' + g3(t.scrap_returned) + ' g · <b class="' + (Number(t.loss) < 0 ? 'warn' : '') + '">loss ' + g3(t.loss) + ' g (' + Number(t.loss_pct).toFixed(2) + '%)</b>';
+      line2 = '<br>Casted ' + g3(t.casted_weight) + ' g · scrap ' + g3(t.scrap_returned) + ' g · <b class="tone-' + lossTone(t.loss, t.loss_pct) + '">loss ' + g3(t.loss) + ' g (' + Number(t.loss_pct).toFixed(2) + '%)</b>';
       actions = '<button class="btn-small gold" data-act="sprue" data-tree="' + esc(t.tree_id) + '">Return sprue</button>';
     } else {
       badge = '<span class="badge ' + esc(st) + '">' + esc(st) + '</span>';
@@ -476,7 +481,7 @@
       var loss = Number(t.issued_weight) - c - s, pct = loss / Number(t.issued_weight) * 100;
       $('rCalc').innerHTML = loss < -0.0005
         ? '<span class="warn">Casted + scrap is MORE than issued by ' + g3(-loss) + ' g — check the scale.</span>'
-        : 'Loss: <b>' + g3(loss) + ' g</b> (' + pct.toFixed(2) + '%)';
+        : 'Loss: <b class="tone-' + lossTone(loss, pct) + '">' + g3(loss) + ' g (' + pct.toFixed(2) + '%)</b>';
     }
     $('rCasted').oninput = calc; $('rScrap').oninput = calc;
     $('rGo').onclick = function () {
@@ -771,6 +776,7 @@
     { id: 'fresh_purchase', label: 'Fresh metal bought', cat: 'fresh_metal' },
     { id: 'scrap_in', label: 'Scrap / tree received', cat: 'melting_scrap' },
     { id: 'opening_balance', label: 'Opening balance', cat: null },
+    { id: 'waste_melt', label: 'Melt waste → lagdi', cat: 'waste_scrap' },
     { id: 'adjustment', label: 'Adjustment', cat: null }
   ];
   function resetStock() { sf = { reason: 'fresh_purchase', category: 'fresh_metal', movement: 'credit', requestId: uid() }; }
@@ -781,6 +787,17 @@
     var types = sf.category === 'fresh_metal' ? state.config.purities : sf.category === 'waste_scrap' ? [{ name: 'Waste scrap' }] : state.config.meltings;
     var h = '<div class="card"><div class="section-label">What happened?</div><div class="chip-row" id="rsChips">' +
       REASONS.map(function (x) { return '<div class="chip' + (x.id === sf.reason ? ' selected' : '') + '" data-r="' + x.id + '">' + x.label + '</div>'; }).join('') + '</div>';
+    if (sf.reason === 'waste_melt') {
+      var inStock = (state.balances.waste_scrap || {})['Waste scrap'] || 0;
+      h += '<div class="hint">End of day: melt all the waste scrap into a lagdi and send it for refining. The loss in melting is added to the net casting loss.</div>' +
+        '<label class="field"><span>Waste scrap melted (g)</span><input type="number" step="0.01" inputmode="decimal" id="wmGrams" placeholder="in stock: ' + g3(inStock) + ' g" value=""></label>' +
+        '<button class="link" type="button" id="wmAll">Use all waste in stock (' + g3(inStock) + ' g)</button>' +
+        '<label class="field"><span>Lagdi weight after melting (g)</span><input type="number" step="0.01" inputmode="decimal" id="wmLagdi" placeholder="weigh the lagdi"></label>' +
+        '<label class="field"><span>Sent to</span><input type="text" id="wmTo" value="Refining"></label>' +
+        '<div class="suggest" id="wmLoss" style="display:none"></div></div>' +
+        '<button class="btn-primary" id="wmBtn">Save — lagdi sent for refining</button>';
+      return h;
+    }
     if (!r.cat) h += '<div class="chip-row" id="catChips" style="margin-top:10px">' +
       '<div class="chip' + (sf.category === 'fresh_metal' ? ' selected' : '') + '" data-c="fresh_metal">Fresh metal</div>' +
       '<div class="chip' + (sf.category === 'melting_scrap' ? ' selected' : '') + '" data-c="melting_scrap">Scrap / tree</div>' +
@@ -799,6 +816,27 @@
   }
   function wireStock() {
     $('rsChips').onclick = function (e) { var r = e.target.getAttribute('data-r'); if (!r) return; sf.reason = r; sf.movement = 'credit'; render(); };
+    if (sf.reason === 'waste_melt') {
+      var upd = function () {
+        var m = numOf($('wmGrams').value), l = numOf($('wmLagdi').value), box = $('wmLoss');
+        if (m <= 0 || l <= 0) { box.style.display = 'none'; return; }
+        var loss = Math.round((m - l) * 100) / 100, pct = loss / m * 100;
+        box.style.display = 'block';
+        if (loss < -0.0005) box.innerHTML = '<span class="bad">Lagdi (' + g3(l) + ' g) is heavier than the waste melted (' + g3(m) + ' g). Check the weights.</span>';
+        else box.innerHTML = 'Melting loss: <b class="tone-' + lossTone(loss, pct) + '">' + g3(loss) + ' g (' + pct.toFixed(2) + '%)</b>';
+      };
+      $('wmGrams').oninput = upd; $('wmLagdi').oninput = upd;
+      $('wmAll').onclick = function () { $('wmGrams').value = g3((state.balances.waste_scrap || {})['Waste scrap'] || 0); upd(); };
+      $('wmBtn').onclick = function () {
+        var m = numOf($('wmGrams').value), l = numOf($('wmLagdi').value);
+        if (m <= 0) return toast('Enter the waste scrap weight melted', 'fail');
+        if (l <= 0) return toast('Enter the lagdi weight', 'fail');
+        if (l > m + 0.0005) return toast('Lagdi cannot weigh more than the waste melted', 'fail');
+        send('meltWaste', { wasteGrams: m, lagdiGrams: l, sentTo: $('wmTo').value.trim(), by: user, requestId: sf.requestId }, $('wmBtn'))
+          .then(function (r) { toast('Lagdi ' + g3(r.lagdi) + ' g sent for refining — melting loss ' + g3(r.loss) + ' g'); resetStock(); setView('home'); }).catch(function () {});
+      };
+      return;
+    }
     if ($('catChips')) $('catChips').onclick = function (e) { var c = e.target.getAttribute('data-c'); if (!c) return; sf.category = c; render(); };
     if ($('mvChips')) $('mvChips').onclick = function (e) { var m = e.target.getAttribute('data-mv'); if (!m) return; sf.movement = m; render(); };
     $('stockBtn').onclick = function () {
@@ -826,7 +864,7 @@
       var loss = Number(t.loss), neg = loss < -0.0005;
       h += '<div class="hc-grid">' + cell('Issued', g3(t.issued_weight) + ' g') + cell('Casted', g3(t.casted_weight) + ' g') + cell('Scrap', g3(t.scrap_returned) + ' g') +
         cell('Sprue', closed ? g3(t.sprue_weight) + ' g' : '—') + cell('Pieces', closed ? g3(t.pieces_weight) + ' g' : '—') +
-        cell('Loss', g3(loss) + ' g<small> ' + Number(t.loss_pct).toFixed(2) + '%</small>', neg ? 'bad' : 'loss') + '</div>';
+        cell('Loss', g3(loss) + ' g<small> ' + Number(t.loss_pct).toFixed(2) + '%</small>', lossTone(loss, t.loss_pct)) + '</div>';
     } else h += '<div class="hint">' + g3(t.issued_weight) + ' g issued — no casting result.</div>';
     return h + '</div>';
   }
@@ -862,7 +900,7 @@
   function bookHtml(b) {
     var d = b.day.split('-'), nice = d[2] + '-' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(d[1]) - 1] + '-' + d[0];
     var short = { '100% fine': 'Fine', '99.5% fine': '99.5', '92 Yellow': '92', '75 Yellow': '75 Y', '75 Rose': '75 R', '9kt Yellow': '9kt Y', '9kt Rose': '9kt R', 'Waste scrap': 'Waste' };
-    var why = { fresh_purchase: 'Fresh metal bought', scrap_in: 'Scrap / tree received', opening_balance: 'Opening entry', adjustment: 'Adjustment', tree_issue: 'Issued', casting_scrap_return: 'Waste scrap from casting', sprue_return: 'Sprue back', tree_void: 'Tree voided' };
+    var why = { fresh_purchase: 'Fresh metal bought', scrap_in: 'Scrap / tree received', opening_balance: 'Opening entry', adjustment: 'Adjustment', tree_issue: 'Issued', casting_scrap_return: 'Waste scrap from casting', sprue_return: 'Sprue back', tree_void: 'Tree voided', waste_melt: 'Waste melted → lagdi to refining' };
     var z = function (v) { return Math.abs(v) < 0.0005 ? '' : g3(v); };
     var h = '<div class="card bookpage"><div class="section-label">Brahammand Jewels — Casting book · ' + nice + '</div><div class="bookwrap"><table class="ruled"><tr><th>Particulars</th>' +
       b.columns.map(function (c) { return '<th>' + esc(short[c] || c) + '</th>'; }).join('') + '<th>By</th></tr>';
@@ -889,15 +927,23 @@
       '<div class="hint">Pure gold = weight × fineness (e.g. 150 g of 92 × 91.80% = 137.70 g). Waste scrap is not counted.</div></div>';
 
     var T = b.trees, sum = function (k) { return T.reduce(function (a, t) { return a + (Number(t[k]) || 0); }, 0); };
+    var M = b.melts || [], mMelted = 0, mLagdi = 0, mLoss = 0;
+    M.forEach(function (m) { mMelted += Number(m.waste_melted) || 0; mLagdi += Number(m.lagdi_weight) || 0; mLoss += Number(m.loss) || 0; });
+    var treeLoss = T.reduce(function (a, t) { return a + ((t.status === 'closed' || t.status === 'received') ? (Number(t.loss) || 0) : 0); }, 0);
+    var net = treeLoss + mLoss;
+    var tail = '';
+    if (M.length) tail += '<div class="section-label" style="margin-top:14px">Waste melted → lagdi to refining</div><div class="bookwrap"><table class="ruled"><tr><th>Time</th><th>Waste melted</th><th>Lagdi</th><th>Loss</th><th>Loss %</th><th>Sent to</th></tr>' +
+      M.map(function (m) { var t = lossTone(m.loss, m.loss_pct); return '<tr><td>' + fmtDT(m.melted_at) + '</td><td>' + g3(m.waste_melted) + '</td><td>' + g3(m.lagdi_weight) + '</td><td class="tone-' + t + '">' + g3(m.loss) + '</td><td class="tone-' + t + '">' + Number(m.loss_pct).toFixed(2) + '%</td><td class="by">' + esc(m.sent_to) + '</td></tr>'; }).join('') + '</table></div>';
+    if (T.length || M.length) tail += '<div class="finebox"><div><span>Trees loss</span><b>' + g3(treeLoss) + ' g</b></div><div><span>Waste-melt loss</span><b>' + g3(mLoss) + ' g</b></div><div><span>Net casting loss</span><b>' + g3(net) + ' g</b></div></div>';
     h += '<div class="card bookpage breakbefore"><div class="section-label">Trees · ' + nice + '</div>';
-    if (!T.length) return h + '<div class="hint">No trees issued on this day.</div></div>';
+    if (!T.length) return h + '<div class="hint">No trees issued on this day.</div>' + tail + '</div>';
     h += '<div class="bookwrap"><table class="ruled"><tr><th>Tree no</th><th>Melting</th><th>Weight</th><th>Cast wt</th><th>Scrap</th><th>Sprue</th><th>Pieces</th><th>Loss</th><th>Loss %</th><th>To</th></tr>' +
       T.map(function (t) {
         var done = t.status === 'closed' || t.status === 'received', closed = t.status === 'closed';
         return '<tr><td>' + esc(t.tree_no) + '</td><td>' + esc(t.melting) + '</td><td>' + g3(t.issued_weight) + '</td><td>' + (done ? g3(t.casted_weight) : '') + '</td><td>' + (done ? g3(t.scrap_returned) : '') + '</td><td>' +
-          (closed ? g3(t.sprue_weight) : '') + '</td><td>' + (closed ? g3(t.pieces_weight) : '') + '</td><td>' + (done ? g3(t.loss) : '') + '</td><td>' + (done ? Number(t.loss_pct).toFixed(2) + '%' : '') + '</td><td class="by">' + esc(t.issued_to) + '</td></tr>';
+          (closed ? g3(t.sprue_weight) : '') + '</td><td>' + (closed ? g3(t.pieces_weight) : '') + '</td><td class="tone-' + (done ? lossTone(t.loss, t.loss_pct) : '') + '">' + (done ? g3(t.loss) : '') + '</td><td class="tone-' + (done ? lossTone(t.loss, t.loss_pct) : '') + '">' + (done ? Number(t.loss_pct).toFixed(2) + '%' : '') + '</td><td class="by">' + esc(t.issued_to) + '</td></tr>';
       }).join('') +
-      '<tr class="tot"><td>Total</td><td></td><td>' + g3(sum('issued_weight')) + '</td><td>' + g3(sum('casted_weight')) + '</td><td>' + g3(sum('scrap_returned')) + '</td><td>' + g3(sum('sprue_weight')) + '</td><td>' + g3(sum('pieces_weight')) + '</td><td>' + g3(sum('loss')) + '</td><td>' + (sum('issued_weight') ? (sum('loss') / sum('issued_weight') * 100).toFixed(2) + '%' : '') + '</td><td></td></tr></table></div></div>';
+      '<tr class="tot"><td>Total</td><td></td><td>' + g3(sum('issued_weight')) + '</td><td>' + g3(sum('casted_weight')) + '</td><td>' + g3(sum('scrap_returned')) + '</td><td>' + g3(sum('sprue_weight')) + '</td><td>' + g3(sum('pieces_weight')) + '</td><td>' + g3(sum('loss')) + '</td><td>' + (sum('issued_weight') ? (sum('loss') / sum('issued_weight') * 100).toFixed(2) + '%' : '') + '</td><td></td></tr></table></div>' + tail + '</div>';
     return h;
   }
 
