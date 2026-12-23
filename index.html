@@ -246,7 +246,7 @@
     <span><span id="updated"></span> <span class="lnk" id="refreshBtn">refresh</span></span>
   </div>
   <div id="view"><div class="loading">Loading…</div></div>
-  <div class="note" style="text-align:center;margin-top:18px">Portal version 31 · machine recovery</div>
+  <div class="note" style="text-align:center;margin-top:18px">Portal version 32 · odd purity metal</div>
 </div>
 <nav id="nav">
   <button data-view="home" class="active">Home</button>
@@ -299,7 +299,12 @@
   var sf = null;    // add-stock-form memory
 
   function findM(name) { return (state.config.meltings || []).filter(function (m) { return m.name === name; })[0]; }
-  function findP(name) { return (state.config.purities || []).filter(function (p) { return p.name === name; })[0]; }
+  function findP(name) {
+    var f = (state.config.purities || []).filter(function (p) { return p.name === name; })[0];
+    if (f) return f;
+    var m = /^Odd (\d{1,3}(?:\.\d{1,2})?)%$/.exec(String(name || ''));   // one-off odd-purity metal
+    return m && Number(m[1]) > 0 && Number(m[1]) <= 100 ? { name: name, factor: Number(m[1]) / 100, odd: true } : null;
+  }
 
   // ════════ API ════════
   function callApi(action, payload) {
@@ -550,6 +555,7 @@
       var v = 'F|' + p.name;
       h += '<option value="' + esc(v) + '"' + (v === sel ? ' selected' : '') + '>' + esc(p.name) + ' · ' + g3(state.balances.fresh_metal[p.name] || 0) + ' g in stock</option>';
     });
+    h += '<option value="F|ODD"' + ('F|ODD' === sel ? ' selected' : '') + '>Odd purity metal (one-off)…</option>';
     h += '</optgroup><optgroup label="Scrap / tree (add last)">';
     allowedScrap().forEach(function (m) {
       var v = 'S|' + m.name;
@@ -557,8 +563,8 @@
     });
     return h + '</optgroup>';
   }
-  function rowHtml(sel, grams) {
-    return '<div class="irow"><select class="src">' + srcOptions(sel) + '</select><input type="number" step="0.01" inputmode="decimal" class="ig" placeholder="grams" value="' + (grams || '') + '"><button class="x" type="button" title="remove">×</button></div>';
+  function rowHtml(sel, grams, odd) {
+    return '<div class="irow"><select class="src">' + srcOptions(sel) + '</select><input type="number" step="0.01" inputmode="decimal" class="op" placeholder="purity %" style="width:84px;' + (sel === 'F|ODD' ? '' : 'display:none') + '" value="' + (odd || '') + '"><input type="number" step="0.01" inputmode="decimal" class="ig" placeholder="grams" value="' + (grams || '') + '"><button class="x" type="button" title="remove">×</button></div>';
   }
   function defaultSrc() {
     var used = Array.prototype.map.call(document.querySelectorAll('.src'), function (s) { return s.value; });
@@ -575,11 +581,11 @@
     var box = $('rows'); if (!box) return;
     if (!iss.melting) { box.innerHTML = '<div class="hint">Pick a melting above to start.</div>'; $('addRow').style.display = 'none'; return; }
     $('addRow').style.display = '';
-    var old = Array.prototype.map.call(box.querySelectorAll('.irow'), function (r) { return { v: r.querySelector('.src').value, g: r.querySelector('.ig').value }; });
-    var okVals = {}; allowedScrap().forEach(function (m) { okVals['S|' + m.name] = 1; }); state.config.purities.forEach(function (p) { okVals['F|' + p.name] = 1; });
+    var old = Array.prototype.map.call(box.querySelectorAll('.irow'), function (r) { return { v: r.querySelector('.src').value, g: r.querySelector('.ig').value, p: r.querySelector('.op').value }; });
+    var okVals = {}; allowedScrap().forEach(function (m) { okVals['S|' + m.name] = 1; }); state.config.purities.forEach(function (p) { okVals['F|' + p.name] = 1; }); okVals['F|ODD'] = 1;
     box.innerHTML = '';
     if (!old.length) old = [{ v: 'F|' + state.config.purities[0].name, g: '' }];
-    old.forEach(function (o) { box.insertAdjacentHTML('beforeend', rowHtml(okVals[o.v] ? o.v : 'F|' + state.config.purities[0].name, o.g)); });
+    old.forEach(function (o) { box.insertAdjacentHTML('beforeend', rowHtml(okVals[o.v] ? o.v : 'F|' + state.config.purities[0].name, o.g, o.p)); });
   }
   function issueHtml() {
     if (!iss) resetIssue();
@@ -615,8 +621,8 @@
       if (e.target.className === 'x' && $('rows').querySelectorAll('.irow').length > 1) { e.target.parentNode.remove(); updateIssue(); }
     };
     ['fTarget', 'fScale'].forEach(function (id) { $(id).oninput = updateIssue; });
-    $('view').oninput = function (e) { if (e.target.classList.contains('ig')) updateIssue(); };
-    $('view').onchange = function (e) { if (e.target.classList.contains('src')) sortRows();
+    $('view').oninput = function (e) { if (e.target.classList.contains('ig') || e.target.classList.contains('op')) updateIssue(); };
+    $('view').onchange = function (e) { if (e.target.classList.contains('src')) { var op = e.target.parentNode.querySelector('.op'); if (op) op.style.display = e.target.value === 'F|ODD' ? '' : 'none'; sortRows(); }
     if (e.target.classList.contains('src') || e.target.id === 'fTo') { if (e.target.id === 'fTo') lsSet(K_TO, e.target.value); updateIssue(); } };
     $('planCard').onclick = function (e) {
       var src = e.target.getAttribute && e.target.getAttribute('data-src'); if (!src) return;
@@ -632,6 +638,7 @@
     var scrapRows = [], fresh = [], scrap = 0, items = [];
     Array.prototype.forEach.call(document.querySelectorAll('.irow'), function (r) {
       var v = r.querySelector('.src').value, g = numOf(r.querySelector('.ig').value), name = v.slice(2);
+      if (v === 'F|ODD') { var pc = numOf(r.querySelector('.op').value); name = pc > 0 && pc <= 100 ? 'Odd ' + pc + '%' : 'Odd ?'; if (name === 'Odd ?') g = 0; }
       if (v.charAt(0) === 'S') { scrapRows.push({ melting: name, grams: g }); scrap += g; } else fresh.push({ purity: name, grams: g });
       items.push({ kind: v.charAt(0), name: name, grams: g });
     });
@@ -651,6 +658,7 @@
     });
     Object.keys(per).forEach(function (k) {
       var s = k.charAt(0) === 'S';
+      if (!s && /^Odd /.test(k.slice(2))) return;   // one-off metal is not in stock
       needs.push({ kind: s ? 'scrap' : 'fresh', name: k.slice(2), have: (s ? state.balances.melting_scrap : state.balances.fresh_metal)[k.slice(2)] || 0, need: per[k] });
     });
     var alloyNeed = metal > 0 ? fine / m.factor - metal : 0;     // negative = mix is too rich
