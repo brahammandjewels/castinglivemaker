@@ -227,7 +227,7 @@
     <span><span id="updated"></span> <span class="lnk" id="refreshBtn">refresh</span></span>
   </div>
   <div id="view"><div class="loading">Loading…</div></div>
-  <div class="note" style="text-align:center;margin-top:18px">Portal version 20 · metal, alloy, then scrap</div>
+  <div class="note" style="text-align:center;margin-top:18px">Portal version 21 · waste totals</div>
 </div>
 <nav id="nav">
   <button data-view="home" class="active">Home</button>
@@ -848,9 +848,11 @@
     var fo = fineRow(b.rows.opening), fc = fineRow(b.rows.closing);
     h += '<tr class="bal"><td>Opening fine (pure)</td>' + fo.cells + '<td></td></tr>';
     h += '<tr class="bal"><td>Closing fine (pure)</td>' + fc.cells + '<td></td></tr></table></div>';
+    var wi = b.columns.indexOf('Waste scrap'), wOpen = wi >= 0 ? b.rows.opening[wi] : 0, wClose = wi >= 0 ? b.rows.closing[wi] : 0;
     var oeFine = 0, oeN = 0;
     b.lines.forEach(function (l) { if (l.reason === 'opening_balance') { oeN++; l.cells.forEach(function (v, i) { oeFine += v * fac(b.columns[i]); }); } });
     h += '<div class="finebox"><div><span>Total opening fine</span><b>' + g3(fo.tot) + ' g</b></div><div><span>Total closing fine</span><b>' + g3(fc.tot) + ' g</b></div></div>' +
+      '<div class="finebox"><div><span>Waste scrap — opening</span><b>' + g3(wOpen) + ' g</b></div><div><span>Waste scrap — closing</span><b>' + g3(wClose) + ' g</b></div></div>' +
       (oeN ? '<div class="finebox"><div style="flex:1"><span>Opening entries added this day (' + oeN + ') — fine total</span><b>' + g3(oeFine) + ' g</b></div></div>' : '') +
       '<div class="hint">Pure gold = weight × fineness (e.g. 150 g of 92 × 91.80% = 137.700 g). Waste scrap is not counted.</div></div>';
 
