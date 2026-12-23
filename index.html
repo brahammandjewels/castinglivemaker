@@ -178,6 +178,15 @@
   .badge.received{background:var(--success-bg); color:var(--success);}
   .badge.closed{background:var(--surface-alt); color:var(--ink-muted);}
   .badge.void{background:var(--error-bg); color:var(--error);}
+  .mtag{font-size:11px; font-weight:600; border-radius:9px; padding:3px 9px; background:var(--surface-alt); color:var(--ink-muted); white-space:nowrap;}
+  .mtag.y{background:#fbf3cf; color:#7a5d00;} .mtag.r{background:#fbe4e2; color:#8b3a33;}
+  .hc-times{margin-top:8px; font-size:13px; color:var(--ink-muted); line-height:1.5;}
+  .hc-times span{display:inline-block; min-width:92px; font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--ink-faint);}
+  .hc-grid{display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:10px;}
+  .hc-cell{background:var(--surface-alt); border-radius:10px; padding:7px 9px;}
+  .hc-cell span{display:block; font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-faint);}
+  .hc-cell b{font-size:15px; font-weight:600; font-variant-numeric:tabular-nums;} .hc-cell small{font-size:11px; font-weight:500; color:var(--ink-faint);}
+  .hc-cell.bad{background:var(--error-bg);} .hc-cell.bad b{color:var(--error);}
   .tree-sub{font-size:13px; color:var(--ink-muted); margin-top:5px; line-height:1.5;}
   .tree-actions{display:flex; gap:8px; margin-top:12px;}
   .tree-actions .btn-small.gold{flex:1}
@@ -233,7 +242,7 @@
     <span><span id="updated"></span> <span class="lnk" id="refreshBtn">refresh</span></span>
   </div>
   <div id="view"><div class="loading">Loading…</div></div>
-  <div class="note" style="text-align:center;margin-top:18px">Portal version 23 · melting grid</div>
+  <div class="note" style="text-align:center;margin-top:18px">Portal version 24 · tidy history</div>
 </div>
 <nav id="nav">
   <button data-view="home" class="active">Home</button>
@@ -807,17 +816,27 @@
     return '<div class="card"><div class="section-label">' + esc(title) + '</div><table><tr><th></th><th>Trees</th><th>Issued g</th><th>Loss g</th><th>Loss %</th></tr>' +
       rows.map(function (r) { return '<tr><td>' + esc(r.key) + '</td><td>' + r.trees + '</td><td>' + g3(r.issued) + '</td><td>' + g3(r.loss) + '</td><td><b>' + r.lossPct.toFixed(2) + '%</b></td></tr>'; }).join('') + '</table></div>';
   }
+  function historyCard(t) {
+    var cell = function (label, val, cls) { return '<div class="hc-cell' + (cls ? ' ' + cls : '') + '"><span>' + label + '</span><b>' + val + '</b></div>'; };
+    var closed = t.status === 'closed', rec = t.status === 'closed' || t.status === 'received';
+    var h = '<div class="tree ' + esc(t.status) + '"><div class="tree-top"><b>Tree ' + esc(t.tree_no) + '</b><span class="mtag' + colourClass(t.melting) + '">' + esc(t.melting) + '</span><span class="badge ' + esc(t.status) + '" style="margin-left:auto">' + esc(t.status) + '</span></div>';
+    h += '<div class="hc-times"><div><span>Issued</span>' + fmtDT(t.issued_at) + ' · to <b>' + esc(t.issued_to) + '</b></div>' +
+      (rec && t.received_at ? '<div><span>Casting done</span>' + fmtDT(t.received_at) + '</div>' : '') + '</div>';
+    if (rec) {
+      var loss = Number(t.loss), neg = loss < -0.0005;
+      h += '<div class="hc-grid">' + cell('Issued', g3(t.issued_weight) + ' g') + cell('Casted', g3(t.casted_weight) + ' g') + cell('Scrap', g3(t.scrap_returned) + ' g') +
+        cell('Sprue', closed ? g3(t.sprue_weight) + ' g' : '—') + cell('Pieces', closed ? g3(t.pieces_weight) + ' g' : '—') +
+        cell('Loss', g3(loss) + ' g<small> ' + Number(t.loss_pct).toFixed(2) + '%</small>', neg ? 'bad' : 'loss') + '</div>';
+    } else h += '<div class="hint">' + g3(t.issued_weight) + ' g issued — no casting result.</div>';
+    return h + '</div>';
+  }
   function historyHtml() {
     var s = state, h = '';
     h += statTable('Average loss by melting', s.statsByMelting) + statTable('Average loss by caster', s.statsByCaster);
     if (!s.statsByMelting.length) h += '<div class="empty">Loss numbers appear here after the first tree is weighed.</div>';
     else h += '<div class="note">There is no standard loss yet — these averages are your baseline. After 20–30 trees per melting you can set a “normal” range and spot the odd one out.</div>';
     h += '<div class="section-title">Recent trees</div>';
-    h += s.recentTrees.length ? s.recentTrees.map(function (t) {
-      var extra = t.status === 'closed' ? '<br>Casted ' + g3(t.casted_weight) + ' · scrap ' + g3(t.scrap_returned) + ' · sprue ' + g3(t.sprue_weight) + ' · pieces ' + g3(t.pieces_weight) + '<br><b>Loss ' + g3(t.loss) + ' g (' + Number(t.loss_pct).toFixed(2) + '%)</b>' : '';
-      return '<div class="tree ' + esc(t.status) + '"><div class="tree-top"><b>Tree ' + esc(t.tree_no) + '</b><span class="badge ' + esc(t.status) + '">' + esc(t.status) + '</span></div>' +
-        '<div class="tree-sub">' + esc(t.melting) + ' · ' + g3(t.issued_weight) + ' g → ' + esc(t.issued_to) + ' · ' + fmtDT(t.issued_at) + extra + '</div></div>';
-    }).join('') : '<div class="empty">No finished trees yet.</div>';
+    h += s.recentTrees.length ? s.recentTrees.map(historyCard).join('') : '<div class="empty">No finished trees yet.</div>';
     return h;
   }
 
